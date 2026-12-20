@@ -1,0 +1,80 @@
+# link-bot's configuration. Copy to config.toml (never commit it).
+
+[matrix]
+homeserver = "https://matrix.example.org"
+# The bot's own account: create a separate one for it.
+user_id = "@link-bot:example.org"
+# Secrets may instead come from MATRIX_ACCESS_TOKEN / MATRIX_RECOVERY_KEY.
+access_token = "YOUR_ACCESS_TOKEN"
+device_id = "YOUR_DEVICE_ID"
+
+[security]
+# Who may invite the bot and use its admin commands.
+admin_users = ["@you:example.org"]
+allowed_inviters = ["@you:example.org"]
+allowed_rooms = "all"
+
+[links]
+# Senders that are never answered: other bots, a bridge's users.
+ignore_users = []
+# Alternatives in one answer at most (1 to 20).
+max_links = 5
+
+# One service per platform. Without a service a platform's links are not answered: the bot has
+# no default destination and never picks an instance itself.
+#
+#   frontend   the software of the instance; the bot knows its routes
+#   url        the instance's origin: https://host (http:// inside a private network), no path
+#   mode       automatic  every message with such a link is answered
+#              on_demand  only when someone asks: !link as a reply to the message, or !link <link>
+#              disabled   prepared, but off
+#
+# Whoever runs the instance sees which address opens which post. Name an instance you run, or a
+# public one you decided to trust (README, "Privacy"). The hosts below are placeholders.
+
+[links.services.instagram]
+frontend = "kittygram"
+url = "https://kittygram.example.org"
+mode = "automatic"
+
+[links.services.twitter]
+frontend = "nitter"                 # or "teapawt" (the same addresses)
+url = "https://nitter.example.org"
+mode = "automatic"
+
+[links.services.youtube]
+frontend = "invidious"              # or "piped"
+url = "https://invidious.example.org"
+mode = "on_demand"
+
+[links.services.reddit]
+frontend = "redlib"
+url = "https://redlib.example.org"
+mode = "automatic"
+
+[links.services.tiktok]
+frontend = "proxitok"               # or "tokai" (videos only)
+url = "https://proxitok.example.org"
+mode = "automatic"
+
+[links.services.imgur]
+frontend = "rimgo"
+url = "https://rimgo.example.org"
+mode = "on_demand"
+
+[links.services.twitch]
+frontend = "safetwitch"             # or "lurk" (live channels only)
+url = "https://safetwitch.example.org"
+mode = "disabled"
+
+# Per room: `default` for every service there, a platform's name for that one. The room's
+# setting for a platform wins over the room's default, which wins over the service's mode.
+# A disabled service stays off under a room's default; only the room's own setting for that
+# platform switches it on there (a trial in one room).
+
+[links.rooms."!quiet:example.org"]
+default = "on_demand"
+instagram = "automatic"
+
+[links.rooms."!nolinks:example.org"]
+default = "disabled"

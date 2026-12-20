@@ -192,14 +192,17 @@ fn instance(url: &str) -> Result<Url> {
 
 impl Links {
     /// The service of `platform` and when it answers in `room`: the room's setting for the
-    /// platform, else the room's default, else the service's own mode. `None`: no service, or
-    /// disabled there.
+    /// platform, else the room's default, else the service's own mode. A disabled service
+    /// stays off under a room's default: only the room's setting for that platform switches
+    /// it on there. `None`: no service, or disabled there.
     pub fn service(&self, room: &RoomId, platform: Platform) -> Option<(&Service, Mode)> {
         let service = self.services.get(&platform)?;
         let room = self.rooms.get(room);
-        let mode = room
-            .and_then(|room| room.services.get(&platform).copied().or(room.default))
-            .unwrap_or(service.mode);
+        let own = room.and_then(|room| room.services.get(&platform).copied());
+        let default = room
+            .and_then(|room| room.default)
+            .filter(|_| service.mode != Mode::Disabled);
+        let mode = own.or(default).unwrap_or(service.mode);
         (mode != Mode::Disabled).then_some((service, mode))
     }
 
@@ -239,6 +242,51 @@ mod tests {
         url = "https://yt.example.org/"
         mode = "on_demand"
     "#;
+
+    /// The file at `path` in the repository, read as the bot reads its configuration.
+    fn file(path: &str) -> Links {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+        let config: Config = mxbot_common::config::load_toml(&path).expect("the file is read");
+        config.security.validate().expect("its [security] is valid");
+        config.links.checked().expect("its [links] are valid")
+    }
+
+    #[test]
+    fn the_example_configuration_is_read() {
+        let links = file("config.toml.example");
+        assert_eq!(links.services().count(), Platform::ALL.len());
+        let quiet = room("!quiet:example.org");
+        assert_eq!(
+            links.service(quiet, Platform::Instagram).unwrap().1,
+            Mode::Automatic
+        );
+        assert_eq!(
+            links.service(quiet, Platform::Reddit).unwrap().1,
+            Mode::OnDemand
+        );
+        // a disabled service stays off under a room's default
+        assert!(links.service(quiet, Platform::Twitch).is_none());
+        assert!(links
+            .service(room("!nolinks:example.org"), Platform::Instagram)
+            .is_none());
+    }
+
+    #[test]
+    fn the_configuration_a_fleet_renders_is_read() {
+        // A copy of what the operator's configuration repository renders (example values).
+        let links = file("tests/house-infra-config.toml");
+        assert_eq!(links.services().count(), Platform::ALL.len());
+        assert_eq!(
+            links
+                .service(room("!friends:example.org"), Platform::Youtube)
+                .unwrap()
+                .1,
+            Mode::OnDemand
+        );
+        assert!(links
+            .service(room("!quiet:example.org"), Platform::Instagram)
+            .is_none());
+    }
 
     #[test]
     fn nothing_configured_means_nothing_answered() {
@@ -290,6 +338,23 @@ mod tests {
             mode("!other:example.org", Platform::Instagram),
             Some(Mode::Automatic)
         );
+    }
+
+    #[test]
+    fn a_disabled_service_is_switched_on_only_by_a_room_s_own_setting() {
+        let services = SERVICES.replace("on_demand", "disabled");
+        let links = links(&format!(
+            "{services}\n[rooms.\"!all:example.org\"]\ndefault = \"automatic\"\n\
+             [rooms.\"!trial:example.org\"]\nyoutube = \"on_demand\""
+        ))
+        .unwrap();
+        let mode = |room_id, platform| links.service(room(room_id), platform).map(|(_, m)| m);
+        assert_eq!(mode("!all:example.org", Platform::Youtube), None);
+        assert_eq!(
+            mode("!trial:example.org", Platform::Youtube),
+            Some(Mode::OnDemand)
+        );
+        assert_eq!(mode("!other:example.org", Platform::Youtube), None);
     }
 
     #[test]

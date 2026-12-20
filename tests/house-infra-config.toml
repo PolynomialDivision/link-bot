@@ -1,0 +1,95 @@
+# Rendered by Ansible from stacks/matrix-bots/secrets/link-bot.config.toml.j2. Do not edit on the host.
+[matrix]
+homeserver = "http://tuwunel:8008"
+user_id = "@link-bot:example.org"
+device_id = "HOUSEINFRALINKBOT"
+# access_token: MATRIX_ACCESS_TOKEN from session/matrix.env (roles/matrix_accounts).
+
+[security]
+admin_users = ["@admin:example.org"]
+allowed_inviters = ["@admin:example.org"]
+allowed_rooms = "all"
+dm_rooms = []
+encryption_strategy = "identity_based"
+# verified: a person's identity as verified with the bot (!admin verify); a new identity stops
+# everything until they verify again. cross_signed: every device they signed with their
+# current identity; a new identity is accepted and logged (mxbot-common, 2026-10-19).
+trust = "cross_signed"
+
+[security.verification]
+allowed_users = []
+allow_users_from_joined_rooms = true
+
+[security.admin_dm]
+enabled = true
+require_encryption = true
+require_verified_device = false
+# Also the bot's broadcast posts (digests, reminders) into the admins' private chats.
+receive_broadcasts = false
+
+[links]
+# Never answered: the other bots, and matrix.yml ignore_users
+ignore_users = [
+  "@calendar-bot:example.org",
+  "@cleaning-bot:example.org",
+  "@email-bot:example.org",
+  "@garbage-bot:example.org",
+  "@geoguessr-bot:example.org",
+  "@health-bot:example.org",
+  "@heating-bot:example.org",
+  "@houseops-bot:example.org",
+  "@kummerkasten-bot:example.org",
+  "@plenum-bot:example.org",
+  "@quiz-bot:example.org",
+  "@radar-bot:example.org",
+  "@schnaeppchenjaeger-bot:example.org",
+  "@telegram-mirror-bot:example.org",
+  "@transcribe-bot:example.org",
+  "@translate-bot:example.org",
+  "@tuneguessr-bot:example.org",
+  "@updates-bot:example.org",
+  "@bridge:example.org",
+]
+max_links = 5
+
+[links.services.imgur]
+frontend = "rimgo"
+url = "https://rimgo.frontends.example"
+mode = "on_demand"
+
+[links.services.instagram]
+frontend = "kittygram"
+url = "https://kittygram.frontends.example"
+mode = "automatic"
+
+[links.services.reddit]
+frontend = "redlib"
+url = "https://redlib.frontends.example"
+mode = "automatic"
+
+[links.services.tiktok]
+frontend = "proxitok"
+url = "https://proxitok.frontends.example"
+mode = "automatic"
+
+[links.services.twitch]
+frontend = "safetwitch"
+url = "https://safetwitch.frontends.example"
+mode = "on_demand"
+
+[links.services.twitter]
+frontend = "nitter"
+url = "https://nitter.frontends.example"
+mode = "automatic"
+
+[links.services.youtube]
+frontend = "invidious"
+url = "https://invidious.frontends.example"
+mode = "on_demand"
+
+[links.rooms."!quiet:example.org"]
+default = "disabled"
+
+[links.rooms."!friends:example.org"]
+default = "on_demand"
+instagram = "automatic"
