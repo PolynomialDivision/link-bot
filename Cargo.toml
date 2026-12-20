@@ -1,0 +1,25 @@
+[package]
+name = "link-bot"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "link-bot"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+mxbot-common = { git = "https://github.com/PolynomialDivision/mxbot-common" }
+# The HTML of a formatted message, read as a tree; already in the tree through ruma.
+ruma-html = "0.10"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+# URLs parsed as browsers parse them (WHATWG); already in the tree through the Matrix SDK.
+url = "2"
+
+[dev-dependencies]
+# The mock homeserver (mxbot_common::testing) for what the bot receives and sends.
+mxbot-common = { git = "https://github.com/PolynomialDivision/mxbot-common", features = ["testing"] }
+serde_json = "1"
+toml = "1"
