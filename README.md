@@ -13,8 +13,8 @@ no short link, makes no preview and has no account on any platform. Its only net
 the Matrix homeserver.
 
 - Seven platforms: Instagram, X/Twitter, YouTube, Reddit, TikTok, Imgur, Twitch.
-- Eleven frontends: Kittygram; Nitter, Teapawt; Invidious, Piped; Redlib; ProxiTok, Tokai;
-  Rimgo; SafeTwitch, lurk.
+- Twelve frontends: Kittygram; Nitter, Teapawt, teapot; Invidious, Piped; Redlib; ProxiTok,
+  Tokai; Rimgo; SafeTwitch, lurk.
 - Per platform one service: frontend, instance, mode (`automatic`, `on_demand`, `disabled`),
   with overrides per room. Nothing has a destination by default.
 - One quiet notice per message; it follows the message's edits and goes when the message is
@@ -77,7 +77,7 @@ instagram = "automatic"                  # this one
 | Key | Meaning |
 |---|---|
 | `links.services.<platform>` | `instagram`, `twitter`, `youtube`, `reddit`, `tiktok`, `imgur`, `twitch`. A platform without a table is not answered. |
-| `frontend` | `kittygram` · `nitter`, `teapawt` · `invidious`, `piped` · `redlib` · `proxitok`, `tokai` · `rimgo` · `safetwitch`, `lurk`. Must be one for the platform. |
+| `frontend` | `kittygram` · `nitter`, `teapawt`, `teapot` · `invidious`, `piped` · `redlib` · `proxitok`, `tokai` · `rimgo` · `safetwitch`, `lurk`. Must be one for the platform. |
 | `url` | `https://host[:port]`; `http://` for an instance inside a private network (logged as a warning). No path, query, fragment or credentials; not a platform's own host. |
 | `mode` | `automatic`: every message with such a link. `on_demand`: only on `!link`. `disabled`: prepared, off. |
 | `links.rooms."<room id>"` | `default` and/or a platform's name, each a mode. |
@@ -111,7 +111,7 @@ Hosts: `instagram.com`, `www.`, `m.`, `instagr.am`. Not supported: stories and h
 they mean; the bot does not ask), `explore`, tags, `tagged`, direct, accounts. `img_index` is
 dropped (Kittygram shows the whole post).
 
-### X/Twitter → Nitter or Teapawt (the same addresses)
+### X/Twitter → Nitter, Teapawt or teapot (the same addresses)
 
 | Link | Becomes |
 |---|---|
@@ -161,11 +161,13 @@ Hosts: `reddit.com` with `www.`, `old.`, `new.`, `np.`, `m.`, `amp.`, `sh.`; `re
 | `/@USER/video/ID` | `/@USER/video/ID` | `/@USER/video/ID` |
 | `/@USER` | `/@USER` | — (no profile pages) |
 | `vm.tiktok.com/CODE` | `/@placeholder/video/CODE` | `/CODE` |
-| `vt.tiktok.com/CODE` | `/@placeholder/video/CODE` | — |
-| `tiktok.com/t/CODE` | `/t/CODE` | — |
+| `vt.tiktok.com/CODE` | `/@placeholder/video/CODE` | `/CODE` |
+| `tiktok.com/t/CODE` | `/t/CODE` | `/CODE` |
 
 The short codes are resolved by the frontend, not by the bot. `/@placeholder/video/CODE` is
-ProxiTok's own convention for them. Not supported: photo posts, live, tags, music, discover.
+ProxiTok's own convention for them. Tokai resolves every code at `vm.tiktok.com`; TikTok's
+three short forms carry codes of one list (the same code gave the same video at all three,
+2026-12-20), so all three go to `/CODE`. Not supported: photo posts, live, tags, music, discover.
 
 ### Imgur → Rimgo
 
@@ -212,8 +214,8 @@ none leaves the instance.
   (`store/link-bot.sqlite3`, `secure_delete`). No text, no link, no sender.
 - The log names event IDs and rooms, never a message's text or a link. At the start it names
   each service's platform, frontend and instance.
-- No platform credentials exist in the bot. A frontend that needs an account (Nitter, Teapawt)
-  holds it itself; that is the instance operator's matter.
+- No platform credentials exist in the bot. A frontend that uses an account (Nitter, Teapawt,
+  optionally teapot) holds it itself; that is the instance operator's matter.
 
 ## What is and is not guaranteed
 
@@ -265,7 +267,7 @@ first; a route the frontend does not serve is a broken answer.
 
 **Another frontend for a platform.** A variant in `Frontend` (`rewrite/mod.rs`), its routes in
 the platform's `route`, a table in `tests.rs`. Where it shares another frontend's addresses, it
-shares the arm (Nitter/Teapawt, Invidious/Piped).
+shares the arm (Nitter/Teapawt/teapot, Invidious/Piped).
 
 **Another platform.** A variant in `Platform`, a file with host table, `recognise` and `route`,
 its `Content` variants, tables in `tests.rs`. Nothing else changes: configuration, extraction

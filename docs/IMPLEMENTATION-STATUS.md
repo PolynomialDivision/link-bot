@@ -37,16 +37,20 @@ mxbot-common: unchanged. `Cargo.lock` pins its published commit `c9d2cf8`.
 
 | Platform | Frontends | Transformations tested | Frontend checked live | Configured in production |
 |---|---|---|---|---|
-| Instagram | Kittygram | yes (table) | no | no |
-| X/Twitter | Nitter, Teapawt | yes | no | no |
-| YouTube | Invidious, Piped | yes | no | no |
-| Reddit | Redlib | yes | no | no |
-| TikTok | ProxiTok, Tokai | yes | no | no |
-| Imgur | Rimgo | yes | no | no |
-| Twitch | SafeTwitch, lurk | yes | no | no |
+| Instagram | Kittygram | yes (table) | Kittygram, 2026-12-20 | no |
+| X/Twitter | Nitter, Teapawt, teapot | yes | teapot, 2026-12-20 | no |
+| YouTube | Invidious, Piped | yes | Invidious, 2026-12-20 | no |
+| Reddit | Redlib | yes | Redlib (Nachtalb fork), 2026-12-20 | no |
+| TikTok | ProxiTok, Tokai | yes | Tokai, 2026-12-20 | no |
+| Imgur | Rimgo | yes | Rimgo, 2026-12-20 | no |
+| Twitch | SafeTwitch, lurk | yes | lurk, 2026-12-20 | no |
 
 "Tested" means: the address the bot writes equals the route read in the frontend's source.
-It does not mean the frontend showed the content.
+"Checked live": a locally run instance of that frontend showed real content at the addresses
+the bot writes (docs/FRONTEND-RECOMMENDATIONS.md "Checked against running instances"). Nitter,
+Teapawt, Piped, ProxiTok and SafeTwitch were not run. Two corrections came out of it: the
+frontend `teapot` was added, and Tokai gets all three of TikTok's short-link forms. The
+mappings Instagram `/tv/` → `/p/` and Reddit `/gallery/` → `/comments/` were confirmed.
 
 ## Decisions
 

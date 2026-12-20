@@ -11,6 +11,24 @@ notice. Check a candidate by hand before enabling it ("Before enabling a service
 The bot supports every frontend in this table. Supporting one says nothing about running one:
 that is the operator's decision per platform, entered as `url` and `mode`.
 
+## Checked against running instances (2026-12-20)
+
+The tables below were first written from the frontends' sources. On 2026-12-20 the operator's
+deployment was built and each frontend asked for real content (pages, media bytes, a video
+played in a headless browser). What that changed:
+
+| Platform | Result |
+|---|---|
+| Instagram | Kittygram works without an account. `/tv/CODE` is 404 there; every shortcode opens at `/p/CODE`, which is what the bot writes. |
+| X/Twitter | **teapot** (github.com/amaanq/teapot) added and recommended: Nitter's addresses, no database, media always proxied, and it works **without an account** through guest tokens (profiles, single posts, media; no replies, threads or search). Teapawt is not recommended for self-hosting: its author says it is not meant for personal use, it keeps account cookies in clear text in PostgreSQL and sends media to the browser from X's servers by default. |
+| YouTube | Invidious with its companion plays through the instance (SABR player). Piped was not run (unmaintained). |
+| Reddit | Upstream Redlib 0.40.0 is refused by Reddit (403). The fork ghcr.io/nachtalb/redlib works, same routes. `/gallery/ID` is 404 in Redlib; Reddit itself redirects it to `/comments/ID`, which is what the bot writes. |
+| TikTok | Tokai works (videos and short links; no byte ranges). The three short-link forms carry the same codes, so the bot now sends all three to Tokai's `/CODE`. ProxiTok was not run (unmaintained since 2025). |
+| Imgur | Rimgo works as described. |
+| Twitch | lurk plays live channels (no recordings, no clips) and needs no account; its page opens Twitch's chat from the browser unless the instance forbids it with a content policy. SafeTwitch stays archived. |
+
+Not checked for want of a real link: an IGTV link, a YouTube clip, a Reddit share link.
+
 ## Recommendation
 
 | Platform | Recommended | Why | Suggested mode | Instance |
@@ -19,9 +37,9 @@ that is the operator's decision per platform, entered as `url` and `mode`.
 | Instagram | **Kittygram** | The only maintained option; no operator account | `automatic` | self-host |
 | Imgur | **Rimgo** | Maintained, no account, small | `on_demand` | self-host |
 | YouTube | **Invidious** | Maintained, full route coverage incl. time and playlists | `on_demand` | self-host |
-| TikTok | **Tokai**, else ProxiTok | Tokai is maintained but shows videos only; ProxiTok covers more and is stale | `automatic` after a live check | self-host |
-| X/Twitter | **Teapawt**, only with a decision on accounts | Nitter is archived; both need X accounts on the instance | `on_demand` or `disabled` | see below |
-| Twitch | none for now | SafeTwitch is archived, lurk is days old | `disabled` | — |
+| TikTok | **Tokai** | Maintained; shows videos only. ProxiTok covers more and is unmaintained | `automatic` | self-host |
+| X/Twitter | **teapot** | Works without an account (guest tokens); an account adds replies and search. Nitter is archived, Teapawt needs accounts | `automatic` | self-host |
+| Twitch | **lurk**, live channels only | SafeTwitch is archived; lurk is days old but needs no account | `on_demand` | self-host |
 
 Modes: `automatic` where the platform shows a login wall to readers without an account
 (Instagram, Reddit in the apps' browsers, TikTok, X); `on_demand` where the original opens
@@ -34,20 +52,21 @@ fine for most people and an automatic answer would mostly be noise (YouTube, Img
 | Kittygram | codeberg.org/irelephant/kittygram | 2026-12-11 | none | Instagram rate-limits by address; no stories, no `/share/` links, `img_index` ignored. Proxigram (codeberg.org/proxigram/proxigram) is dead since 2024-02. |
 | Nitter | github.com/zedeus/nitter | 2026-10-09, **archived** | X session tokens | Cease-and-desist from X Corp. 2026-08-24. Resolves `/t.co/CODE` itself, which the bot does not use. |
 | Teapawt | github.com/4cuck/teapawt | 2026-12-20 | X account cookies (kept in its PostgreSQL) | Nitter-compatible addresses; very active; one author. |
+| teapot | github.com/amaanq/teapot | 2026-12 | none needed; optional X account cookies (a file) | Nitter-compatible addresses; guest tokens without an account. |
 | Invidious | github.com/iv-org/invidious | 2026-12-14 | none | `/watch` with `t`, `list`, `index`; redirects for shorts, live, embed; channels by ID, handle, `/c/`, `/user/`. |
 | Piped | github.com/TeamPiped/Piped | 2026-12-01 | not established | Same addresses as Invidious for what the bot writes; three services to run (frontend, backend, proxy). |
 | Redlib | github.com/redlib-org/redlib | 2026-10-22 | none | Posts, comments with `context`, users, subreddits, `/r/SUB/s/CODE` share links, `i.redd.it` images. No `/gallery/` route (the bot writes `/comments/ID`), no page for `v.redd.it`. |
 | ProxiTok | github.com/pablouser1/ProxiTok | 2025-05-31, **stale** | none | Videos, profiles, `/t/CODE`, `vm.`/`vt.` codes through `/@placeholder/video/CODE`. |
-| Tokai | github.com/brennoflavio/tokai | 2026-10-07 | none | Videos only: `/@user/video/ID` and `/CODE` for `vm.` codes. No profiles, no `/t/CODE`, no `vt.`. |
+| Tokai | github.com/brennoflavio/tokai | 2026-10-07 | none | Videos only: `/@user/video/ID` and `/CODE`, where it resolves the code at `vm.tiktok.com` (codes of `vt.` and `/t/` links resolve there too). No profiles. |
 | Rimgo | codeberg.org/rimgo/rimgo | 2026-11-30 | none (built-in client ID) | Images, direct files, albums, galleries, users. |
 | SafeTwitch | codeberg.org/SafeTwitch/safetwitch | 2025-09-30, **archived** | not established | Channels, VODs (no time position), clips. No maintained fork found. |
-| lurk | github.com/wgnrd/lurk | created 2026-12-18 | not established | Live channels only. Too new to judge. |
+| lurk | github.com/wgnrd/lurk | created 2026-12-18 | none | Live channels only. New, one author. |
 
-## X/Twitter needs a decision first
+## X/Twitter and accounts
 
-Both X frontends work only with X accounts held by the instance. The bot never handles such
-credentials, and nothing here assumes the operator has or wants an account for this. The
-choices:
+teapot needs no account for profiles and single posts. Nitter and Teapawt work only with X
+accounts held by the instance. The bot never handles such credentials, and nothing here
+assumes the operator has or wants an account for this. Without teapot the choices were:
 
 1. **Leave it disabled.** No answer for X links. The honest default.
 2. **Name a public instance** as `url`, explicitly, knowing that its operator sees which
