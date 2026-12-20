@@ -38,7 +38,7 @@ url = "https://kittygram.example.org"
 mode = "automatic"
 
 [links.services.twitter]
-frontend = "nitter"                 # or "teapawt" (the same addresses)
+frontend = "nitter"                 # or "teapawt", "teapot" (the same addresses)
 url = "https://nitter.example.org"
 mode = "automatic"
 

@@ -86,18 +86,14 @@ pub(crate) fn route(content: &Content, frontend: Frontend) -> Option<Route> {
         (Frontend::Proxitok, Content::Short { code, .. }) => {
             Some(Route::of(&["@placeholder", "video", code]))
         }
-        // Tokai shows videos only: /@:user/video/:id, and /:code for a code of
-        // vm.tiktok.com, which it resolves there.
+        // Tokai shows videos only: /@:user/video/:id, and /:code for a short link's code.
+        // It resolves every code at vm.tiktok.com, and TikTok's three short forms are one
+        // list of codes: the same code redirects to the same video at vm., vt. and /t/
+        // (checked 2026-12-20).
         (Frontend::Tokai, Content::Video { user, id }) => {
             Some(Route::of(&[&at(user), "video", id]))
         }
-        (
-            Frontend::Tokai,
-            Content::Short {
-                from: Short::Vm,
-                code,
-            },
-        ) => Some(Route::of(&[code])),
+        (Frontend::Tokai, Content::Short { code, .. }) => Some(Route::of(&[code])),
         _ => None,
     }
 }

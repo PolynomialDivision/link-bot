@@ -92,9 +92,10 @@ pub(crate) fn recognise(_: Host, link: &Link) -> Option<Content> {
 
 pub(crate) fn route(content: &Content, frontend: Frontend) -> Option<Route> {
     match frontend {
-        // Nitter and Teapawt serve the same paths: /:name/status/:id, /i/status/:id, /:name.
+        // Nitter, Teapawt and teapot serve the same paths: /:name/status/:id, /i/status/:id,
+        // /:name (teapot checked on a running instance, 2026-12-20).
         // The share parameters of a link (s, t, ref_src) are not part of them.
-        Frontend::Nitter | Frontend::Teapawt => Some(match content {
+        Frontend::Nitter | Frontend::Teapawt | Frontend::Teapot => Some(match content {
             Content::Status {
                 user: Some(user),
                 id,

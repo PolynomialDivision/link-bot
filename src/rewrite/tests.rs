@@ -35,6 +35,7 @@ const INSTAGRAM: Cases = &[
         Some("/reel/ABC123"),
     ),
     ("https://instagram.com/reels/ABC123/", Some("/reel/ABC123")),
+    // Kittygram answers /tv/ with 404 and shows the shortcode at /p/
     ("https://www.instagram.com/tv/ABC123/", Some("/p/ABC123")),
     (
         "https://www.instagram.com/some.user_1/p/ABC123/?img_index=3",
@@ -291,6 +292,7 @@ const REDDIT: Cases = &[
     ),
     ("https://www.reddit.com/comments/1abcde", Some("/comments/1abcde")),
     ("https://redd.it/1abcde", Some("/comments/1abcde")),
+    // Redlib answers /gallery/ with 404; Reddit itself redirects it to /comments/
     ("https://www.reddit.com/gallery/1abcde", Some("/comments/1abcde")),
     ("https://www.reddit.com/r/rust/s/AbCdEf1234", Some("/r/rust/s/AbCdEf1234")),
     ("https://www.reddit.com/r/rust/", Some("/r/rust")),
@@ -349,9 +351,10 @@ const PROXITOK: Cases = &[
 const TOKAI: Cases = &[
     (TIKTOK_VIDEO, Some("/@some.user/video/7234567890123456789")),
     ("https://vm.tiktok.com/ZMabc123/", Some("/ZMabc123")),
-    // videos only, and only the codes it resolves itself
-    ("https://vt.tiktok.com/ZSabc123/", None),
-    ("https://www.tiktok.com/t/ZTabc123/", None),
+    // the other two short forms carry codes of the same list: Tokai resolves them the same way
+    ("https://vt.tiktok.com/ZSabc123/", Some("/ZSabc123")),
+    ("https://www.tiktok.com/t/ZTabc123/", Some("/ZTabc123")),
+    // videos only
     ("https://www.tiktok.com/@some.user", None),
 ];
 
@@ -438,10 +441,11 @@ const LURK: Cases = &[
 ];
 
 /// Every frontend with its table.
-const TABLES: [(Frontend, Cases); 11] = [
+const TABLES: [(Frontend, Cases); 12] = [
     (Frontend::Kittygram, INSTAGRAM),
     (Frontend::Nitter, TWITTER),
     (Frontend::Teapawt, TWITTER),
+    (Frontend::Teapot, TWITTER),
     (Frontend::Invidious, YOUTUBE),
     (Frontend::Piped, YOUTUBE),
     (Frontend::Redlib, REDDIT),

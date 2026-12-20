@@ -134,7 +134,8 @@ pub(crate) fn recognise(host: Host, link: &Link) -> Option<Content> {
                 post(Some(Place::User(name.to_owned())), &segments[3..], link)
             }
             ["comments", ..] => post(None, &segments[1..], link),
-            // a gallery is its post
+            // a gallery is its post: Reddit redirects /gallery/ID to /comments/ID, and Redlib
+            // has only the latter, where it shows the gallery (checked 2026-12-20)
             ["gallery", id] => post(None, &[id], link),
             _ => None,
         },

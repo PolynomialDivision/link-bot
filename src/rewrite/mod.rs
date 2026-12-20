@@ -85,6 +85,7 @@ pub enum Frontend {
     Kittygram,
     Nitter,
     Teapawt,
+    Teapot,
     Invidious,
     Piped,
     Redlib,
@@ -97,10 +98,11 @@ pub enum Frontend {
 
 impl Frontend {
     #[cfg(test)]
-    pub const ALL: [Frontend; 11] = [
+    pub const ALL: [Frontend; 12] = [
         Frontend::Kittygram,
         Frontend::Nitter,
         Frontend::Teapawt,
+        Frontend::Teapot,
         Frontend::Invidious,
         Frontend::Piped,
         Frontend::Redlib,
@@ -115,7 +117,7 @@ impl Frontend {
     pub fn platform(self) -> Platform {
         match self {
             Frontend::Kittygram => Platform::Instagram,
-            Frontend::Nitter | Frontend::Teapawt => Platform::Twitter,
+            Frontend::Nitter | Frontend::Teapawt | Frontend::Teapot => Platform::Twitter,
             Frontend::Invidious | Frontend::Piped => Platform::Youtube,
             Frontend::Redlib => Platform::Reddit,
             Frontend::Proxitok | Frontend::Tokai => Platform::Tiktok,
@@ -130,6 +132,7 @@ impl Frontend {
             Frontend::Kittygram => "kittygram",
             Frontend::Nitter => "nitter",
             Frontend::Teapawt => "teapawt",
+            Frontend::Teapot => "teapot",
             Frontend::Invidious => "invidious",
             Frontend::Piped => "piped",
             Frontend::Redlib => "redlib",

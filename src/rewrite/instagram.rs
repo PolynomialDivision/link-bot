@@ -61,7 +61,8 @@ fn is_name(value: &str) -> bool {
 
 pub(crate) fn recognise(_: Host, link: &Link) -> Option<Content> {
     let post = |kind: &str, id: &str| {
-        // `/tv/` (IGTV) is a post by the same shortcode
+        // `/tv/` (IGTV) is a post by the same shortcode. Kittygram has no `/tv/` route (404)
+        // and shows any shortcode at `/p/` (checked on a running instance, 2026-12-20).
         let reel = match kind {
             "p" | "tv" => false,
             "reel" | "reels" => true,
