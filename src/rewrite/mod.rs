@@ -68,7 +68,7 @@ impl Platform {
     pub fn label(self) -> &'static str {
         match self {
             Platform::Instagram => "Instagram",
-            Platform::Twitter => "X (Twitter)",
+            Platform::Twitter => "Twitter/X",
             Platform::Youtube => "YouTube",
             Platform::Reddit => "Reddit",
             Platform::Tiktok => "TikTok",

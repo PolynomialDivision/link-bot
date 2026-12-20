@@ -47,6 +47,10 @@ pub struct LinksConfig {
     /// Alternatives in one answer at most; a message's further links are left out.
     #[serde(default = "default_max_links")]
     max_links: usize,
+    /// The operator's name for their frontends, shown in every answer ("Instagram via <name> ↗");
+    /// none: "Instagram ↗".
+    #[serde(default)]
+    instance_name: Option<String>,
     #[serde(default)]
     services: BTreeMap<Platform, ServiceConfig>,
     #[serde(default)]
@@ -56,6 +60,9 @@ pub struct LinksConfig {
 fn default_max_links() -> usize {
     5
 }
+
+/// `[links] instance_name` at most.
+const MAX_INSTANCE_NAME: usize = 32;
 
 /// `[links.services.<platform>]` as written.
 #[derive(Deserialize)]
@@ -80,6 +87,7 @@ struct RoomConfig {
 pub struct Links {
     pub ignore_users: HashSet<OwnedUserId>,
     pub max_links: usize,
+    pub instance_name: Option<String>,
     services: BTreeMap<Platform, Service>,
     rooms: BTreeMap<OwnedRoomId, Room>,
 }
@@ -106,6 +114,17 @@ impl LinksConfig {
             "[links] max_links must be 1 to 20, not {}",
             self.max_links
         );
+        // a word or two in every answer: one short line, nothing a client could read as markup
+        let instance_name = self
+            .instance_name
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        if let Some(name) = &instance_name {
+            ensure!(
+                name.chars().count() <= MAX_INSTANCE_NAME && !name.chars().any(char::is_control),
+                "[links] instance_name must be one line of at most {MAX_INSTANCE_NAME} characters"
+            );
+        }
         let ignore_users = self
             .ignore_users
             .iter()
@@ -158,6 +177,7 @@ impl LinksConfig {
         Ok(Links {
             ignore_users,
             max_links: self.max_links,
+            instance_name,
             services,
             rooms,
         })
@@ -382,6 +402,19 @@ mod tests {
     }
 
     #[test]
+    fn the_instance_name_is_optional() {
+        assert_eq!(links("").unwrap().instance_name, None);
+        assert_eq!(links("instance_name = \"  \"").unwrap().instance_name, None);
+        assert_eq!(
+            links("instance_name = \" Our House \"")
+                .unwrap()
+                .instance_name
+                .as_deref(),
+            Some("Our House")
+        );
+    }
+
+    #[test]
     fn what_is_wrong_is_refused_with_its_place() {
         let service = |frontend: &str, url: &str| {
             format!("[services.youtube]\nfrontend = \"{frontend}\"\nurl = \"{url}\"\nmode = \"automatic\"")
@@ -396,6 +429,8 @@ mod tests {
             (service("invidious", "https://www.youtube.com"), "platform itself"),
             (service("nonsense", "https://yt.example.org"), "unknown variant"),
             ("max_links = 0".to_owned(), "max_links"),
+            (format!("instance_name = \"{}\"", "x".repeat(33)), "instance_name"),
+            ("instance_name = \"a\\nb\"".to_owned(), "instance_name"),
             ("ignore_users = [\"alice\"]".to_owned(), "no Matrix user ID"),
             ("[rooms.\"nonsense\"]\ndefault = \"automatic\"".to_owned(), "no room ID"),
             ("[rooms.\"!a:example.org\"]\nreddit = \"automatic\"".to_owned(), "no [links.services.reddit]"),

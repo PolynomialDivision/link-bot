@@ -19,6 +19,9 @@ allowed_rooms = "all"
 ignore_users = []
 # Alternatives in one answer at most (1 to 20).
 max_links = 5
+# Optional: your name for your frontends, shown in every answer: "Instagram via Our House ↗".
+# Without it the answer is "Instagram ↗". One line, at most 32 characters.
+# instance_name = "Our House"
 
 # One service per platform. Without a service a platform's links are not answered: the bot has
 # no default destination and never picks an instance itself.

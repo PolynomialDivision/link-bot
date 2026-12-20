@@ -64,7 +64,7 @@ async fn main() -> Result<()> {
 
     let bot = Bot::builder("link-bot", env!("CARGO_PKG_VERSION"))
         .store_path(&store_path)
-        .admin_help("🔗 !link (als Antwort auf eine Nachricht) · !link <Link>")
+        .admin_help("🔗 !link (as a reply to a message) · !link <link>")
         .start(&config.matrix, &config.security)
         .await?;
 

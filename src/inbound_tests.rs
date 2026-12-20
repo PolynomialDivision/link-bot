@@ -263,7 +263,7 @@ impl Bench {
 }
 
 fn one(alternative: &str, label: &str) -> String {
-    format!("{label} alternativ öffnen ↗ {alternative}")
+    format!("{label} ↗ {alternative}")
 }
 
 fn message(relation: &str, about: &str, body: &str) -> (String, String, String, String) {
@@ -300,9 +300,9 @@ async fn a_link_gets_one_quiet_notice_in_reply() {
         sent[0].content,
         json!({
             "msgtype": "m.notice",
-            "body": format!("Instagram alternativ öffnen ↗ {REEL_ALT}"),
+            "body": format!("Instagram ↗ {REEL_ALT}"),
             "format": "org.matrix.custom.html",
-            "formatted_body": format!("<a href=\"{REEL_ALT}\">Instagram alternativ öffnen ↗</a>"),
+            "formatted_body": format!("<a href=\"{REEL_ALT}\">Instagram ↗</a>"),
             "m.mentions": {},
             "m.relates_to": { "m.in_reply_to": { "event_id": "$m" } },
         })
@@ -408,12 +408,12 @@ async fn several_links_make_one_answer_each_once() {
     // in the links' order, numbered per platform, at most max_links
     assert_eq!(
         sent[0].body(),
-        format!("Alternativ öffnen:\nInstagram 1: {REEL_ALT}\nReddit: {THREAD_ALT}\nInstagram 2: {POST_ALT}")
+        format!("Instagram 1 ↗ {REEL_ALT}\nReddit ↗ {THREAD_ALT}\nInstagram 2 ↗ {POST_ALT}")
     );
     assert_eq!(
         sent[0].content["formatted_body"],
         format!(
-            "Alternativ öffnen: <a href=\"{REEL_ALT}\">Instagram 1 ↗</a> · \
+            "<a href=\"{REEL_ALT}\">Instagram 1 ↗</a> · \
              <a href=\"{THREAD_ALT}\">Reddit ↗</a> · <a href=\"{POST_ALT}\">Instagram 2 ↗</a>"
         )
     );
@@ -441,7 +441,7 @@ async fn a_formatted_message_is_read_once_and_escaped() {
     assert_eq!(
         sent[0].content["formatted_body"],
         format!(
-            "Alternativ öffnen: <a href=\"https://rd.example.org/r/rust/comments/1abcde/_/kxyz12?context=3\">Reddit ↗</a> · \
+            "<a href=\"https://rd.example.org/r/rust/comments/1abcde/_/kxyz12?context=3\">Reddit ↗</a> · \
              <a href=\"{REEL_ALT}\">Instagram ↗</a>"
         )
     );
@@ -842,7 +842,7 @@ async fn link_adds_what_answers_on_demand_to_an_answer_that_is_there() {
         [message(
             "m.replace",
             "$sent-1",
-            &format!("Alternativ öffnen:\nInstagram: {REEL_ALT}\nYouTube: {VIDEO_ALT}")
+            &format!("Instagram ↗ {REEL_ALT}\nYouTube ↗ {VIDEO_ALT}")
         )]
     );
     assert!(bench.state.store.rows()[0].3);

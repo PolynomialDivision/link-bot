@@ -4,8 +4,8 @@ A Matrix bot that answers a link to a social network with the same post, video o
 privacy frontend the operator chose.
 
 ```
-Alice   schaut mal https://www.instagram.com/reel/ABC123/?igsh=…
-link-bot  ↳ Instagram alternativ öffnen ↗            (→ https://kittygram.example.org/reel/ABC123)
+Alice   look at this https://www.instagram.com/reel/ABC123/?igsh=…
+link-bot  ↳ Instagram via Our House ↗            (→ https://kittygram.example.org/reel/ABC123)
 ```
 
 The bot rewrites addresses and does nothing else. It fetches no page, opens no link, resolves
@@ -30,20 +30,25 @@ State of the work: [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md
 A message with a known link gets one reply from the bot, an `m.notice` without mentions, in
 the message's thread if it has one:
 
-- one link: `Instagram alternativ öffnen ↗`
-- several: `Alternativ öffnen: Instagram 1 ↗ · Instagram 2 ↗ · Reddit ↗` (at most `max_links`)
+- one link: `Instagram via Our House ↗`
+- two: `Instagram via Our House ↗ · YouTube via Our House ↗`; the same platform twice is
+  numbered, `Instagram 1 via Our House ↗ · Instagram 2 via Our House ↗`
+- three and more (at most `max_links`): the name once in front, so the line stays short on a
+  phone, `Via Our House: Instagram 1 ↗ · Instagram 2 ↗ · Reddit ↗`
 
-The bot says "alternativ öffnen" and promises nothing about the frontend: whether a post opens
-without an account there depends on the instance and on the platform that day.
+Each label is one link, the whole of it to tap. "Our House" is the operator's name for their
+frontends (`[links] instance_name`); without it the labels are `Instagram ↗`. The plain-text
+form has a line per link, the label and the address. The bot promises nothing about the
+frontend: whether a post opens without an account there depends on the instance and on the
+platform that day. Everything the bot says is English.
 
 `!link` asks for the services that answer `on_demand`:
 
 - as a reply to a message: the alternatives for that message's links;
 - `!link <link>`: the alternative for that link.
 
-Without a link it knows it answers `🔗 Dafür kenne ich hier keine Alternative.`; when the
-answer is already there, `🔗 Die Alternative steht schon unter der Nachricht.`; alone, how it
-is used. In a room where every service is off it stays silent.
+Without a link it knows it answers `🔗 No alternative for that here.`; when the answer is
+already there, `🔗 The alternative is already below the message.`; alone, how it is used. In a room where every service is off it stays silent.
 
 The message is edited: the answer is edited in place, taken away (no link left) or posted (the
 first link came with the edit). The message is deleted: the answer is deleted. Only the
@@ -63,6 +68,7 @@ reads no history).
 [links]
 ignore_users = ["@bridge:example.org"]   # never answered
 max_links = 5                            # alternatives in one answer, 1 to 20
+instance_name = "Our House"              # optional: "Instagram via Our House ↗"; without it "Instagram ↗"
 
 [links.services.instagram]
 frontend = "kittygram"                   # the software; the bot knows its routes

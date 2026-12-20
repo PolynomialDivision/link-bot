@@ -82,63 +82,63 @@ pub fn alternatives(links: &Links, room: &RoomId, text: &Text, asked: bool) -> V
     alternatives
 }
 
-/// The notice that shows `alternatives` (at least one): one link with a whole phrase to tap,
-/// or a short line of them, numbered where a platform comes more than once. It names nobody
-/// and promises nothing about the frontend. The relation (reply, thread) is the caller's.
-pub fn message(alternatives: &[Alternative]) -> Message {
-    let (plain, html) = bodies(alternatives);
+/// The notice that shows `alternatives` (at least one): each a link whose whole label is to
+/// tap, `Instagram via <instance> ↗`, several on one line, numbered where a platform comes more
+/// than once. `instance` is the operator's name for their frontends (`[links] instance_name`);
+/// without it the label is `Instagram ↗`. It names nobody and promises nothing about the
+/// frontend. The relation (reply, thread) is the caller's.
+pub fn message(alternatives: &[Alternative], instance: Option<&str>) -> Message {
+    let (plain, html) = bodies(alternatives, instance);
     Message::html(plain, html).notice().quiet()
 }
 
 /// A number that is the same exactly when the notice of `alternatives` reads the same.
-pub fn fingerprint(alternatives: &[Alternative]) -> i64 {
-    crate::store::fingerprint(&bodies(alternatives).0)
+pub fn fingerprint(alternatives: &[Alternative], instance: Option<&str>) -> i64 {
+    crate::store::fingerprint(&bodies(alternatives, instance).0)
 }
 
-/// The notice's plain and HTML body.
-fn bodies(alternatives: &[Alternative]) -> (String, String) {
-    match alternatives {
-        [only] => {
-            let label = format!("{} alternativ öffnen ↗", only.platform.label());
-            (
-                format!("{label} {}", only.url),
-                format!("<a href=\"{}\">{label}</a>", html_escape(only.url.as_str())),
-            )
+/// From this many links on the instance is named once in front (`Via <instance>: …`) and not
+/// in every label: five labels with it are five lines on a phone, without it two.
+const NAMED_ONCE_FROM: usize = 3;
+
+/// The notice's plain and HTML body. Plain: a line per link, its label and the address.
+fn bodies(alternatives: &[Alternative], instance: Option<&str>) -> (String, String) {
+    let once = instance.filter(|_| alternatives.len() >= NAMED_ONCE_FROM);
+    let labels = alternatives.iter().enumerate().map(|(at, alternative)| {
+        let same = |other: &&Alternative| other.platform == alternative.platform;
+        let mut label = alternative.platform.label().to_owned();
+        if alternatives.iter().filter(same).count() > 1 {
+            label.push_str(&format!(
+                " {}",
+                alternatives[..=at].iter().filter(same).count()
+            ));
         }
-        several => {
-            let labels: Vec<String> = several
-                .iter()
-                .enumerate()
-                .map(|(at, alternative)| {
-                    let label = alternative.platform.label();
-                    let same = |other: &&Alternative| other.platform == alternative.platform;
-                    match several.iter().filter(same).count() {
-                        1 => label.to_owned(),
-                        _ => format!("{label} {}", several[..=at].iter().filter(same).count()),
-                    }
-                })
-                .collect();
-            let plain = several
-                .iter()
-                .zip(&labels)
-                .map(|(alternative, label)| format!("\n{label}: {}", alternative.url))
-                .collect::<String>();
-            let html = several
-                .iter()
-                .zip(&labels)
-                .map(|(alternative, label)| {
-                    format!(
-                        "<a href=\"{}\">{label} ↗</a>",
-                        html_escape(alternative.url.as_str())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
-            (
-                format!("Alternativ öffnen:{plain}"),
-                format!("Alternativ öffnen: {html}"),
-            )
+        if let (Some(instance), None) = (instance, once) {
+            label.push_str(&format!(" via {instance}"));
         }
+        label + " ↗"
+    });
+    let (plain, html): (Vec<String>, Vec<String>) = alternatives
+        .iter()
+        .zip(labels)
+        .map(|(alternative, label)| {
+            (
+                format!("{label} {}", alternative.url),
+                format!(
+                    "<a href=\"{}\">{}</a>",
+                    html_escape(alternative.url.as_str()),
+                    html_escape(&label)
+                ),
+            )
+        })
+        .unzip();
+    let (plain, html) = (plain.join("\n"), html.join(" · "));
+    match once {
+        Some(instance) => (
+            format!("Via {instance}:\n{plain}"),
+            format!("Via {}: {html}", html_escape(instance)),
+        ),
+        None => (plain, html),
     }
 }
 
@@ -146,9 +146,122 @@ fn bodies(alternatives: &[Alternative]) -> (String, String) {
 pub mod told {
     /// `!link` without a link and not as a reply.
     pub const USAGE: &str =
-        "🔗 Antworte mit !link auf eine Nachricht mit einem Link, oder schreibe !link und dahinter den Link.";
+        "🔗 Reply to a message that has a link with !link, or send !link followed by the link.";
     /// No link there that a service of this room has an alternative for.
-    pub const NOTHING: &str = "🔗 Dafür kenne ich hier keine Alternative.";
+    pub const NOTHING: &str = "🔗 No alternative for that here.";
     /// The answer under the message shows everything already.
-    pub const THERE: &str = "🔗 Die Alternative steht schon unter der Nachricht.";
+    pub const THERE: &str = "🔗 The alternative is already below the message.";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alternative(platform: Platform, url: &str) -> Alternative {
+        Alternative {
+            platform,
+            url: Url::parse(url).unwrap(),
+        }
+    }
+
+    fn all() -> Vec<Alternative> {
+        vec![
+            alternative(Platform::Instagram, "https://ig.example.org/p/a"),
+            alternative(
+                Platform::Twitter,
+                "https://x.example.org/a/status/1?a=1&b=2",
+            ),
+            alternative(Platform::Instagram, "https://ig.example.org/p/b"),
+        ]
+    }
+
+    #[test]
+    fn one_link_is_one_label_to_tap() {
+        let one = &all()[1..2];
+        assert_eq!(
+            bodies(one, Some("Our House")),
+            (
+                "Twitter/X via Our House ↗ https://x.example.org/a/status/1?a=1&b=2".to_owned(),
+                "<a href=\"https://x.example.org/a/status/1?a=1&amp;b=2\">Twitter/X via Our House ↗</a>".to_owned()
+            )
+        );
+        assert_eq!(
+            bodies(one, None),
+            (
+                "Twitter/X ↗ https://x.example.org/a/status/1?a=1&b=2".to_owned(),
+                "<a href=\"https://x.example.org/a/status/1?a=1&amp;b=2\">Twitter/X ↗</a>"
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn two_links_each_name_the_instance() {
+        let two = [all().remove(0), all().remove(1)];
+        let (plain, html) = bodies(&two, Some("Our House"));
+        assert_eq!(
+            plain,
+            "Instagram via Our House ↗ https://ig.example.org/p/a\n\
+             Twitter/X via Our House ↗ https://x.example.org/a/status/1?a=1&b=2"
+        );
+        assert_eq!(
+            html,
+            "<a href=\"https://ig.example.org/p/a\">Instagram via Our House ↗</a> · \
+             <a href=\"https://x.example.org/a/status/1?a=1&amp;b=2\">Twitter/X via Our House ↗</a>"
+        );
+        // the same platform twice: numbered in the links' order
+        let same = [all().remove(0), all().remove(2)];
+        assert_eq!(
+            bodies(&same, Some("Our House")).1,
+            "<a href=\"https://ig.example.org/p/a\">Instagram 1 via Our House ↗</a> · \
+             <a href=\"https://ig.example.org/p/b\">Instagram 2 via Our House ↗</a>"
+        );
+    }
+
+    #[test]
+    fn from_three_links_on_the_instance_is_named_once() {
+        let (plain, html) = bodies(&all(), Some("Our House"));
+        assert_eq!(
+            plain,
+            "Via Our House:\nInstagram 1 ↗ https://ig.example.org/p/a\n\
+             Twitter/X ↗ https://x.example.org/a/status/1?a=1&b=2\nInstagram 2 ↗ https://ig.example.org/p/b"
+        );
+        assert_eq!(
+            html,
+            "Via Our House: <a href=\"https://ig.example.org/p/a\">Instagram 1 ↗</a> · \
+             <a href=\"https://x.example.org/a/status/1?a=1&amp;b=2\">Twitter/X ↗</a> · \
+             <a href=\"https://ig.example.org/p/b\">Instagram 2 ↗</a>"
+        );
+        // without a name there is nothing in front
+        assert!(bodies(&all(), None).1.starts_with("<a href="));
+        assert!(bodies(&all(), None).0.starts_with("Instagram 1 ↗ "));
+    }
+
+    #[test]
+    fn the_instance_name_is_text_never_markup() {
+        let name = "<b>A&B</b> \"Haus\"";
+        let (plain, html) = bodies(&all()[..1], Some(name));
+        assert_eq!(
+            plain,
+            format!("Instagram via {name} ↗ https://ig.example.org/p/a")
+        );
+        assert!(
+            !html.contains("<b>") && html.contains("&lt;b&gt;A&amp;B&lt;/b&gt;"),
+            "{html}"
+        );
+        let (_, html) = bodies(&all(), Some(name));
+        assert!(
+            html.starts_with("Via &lt;b&gt;A&amp;B&lt;/b&gt; "),
+            "{html}"
+        );
+        assert!(!html.contains("<b>"), "{html}");
+    }
+
+    #[test]
+    fn the_fingerprint_follows_the_text() {
+        let one = &all()[..1];
+        assert_eq!(fingerprint(one, Some("A")), fingerprint(one, Some("A")));
+        assert_ne!(fingerprint(one, Some("A")), fingerprint(one, Some("B")));
+        assert_ne!(fingerprint(one, Some("A")), fingerprint(one, None));
+    }
 }

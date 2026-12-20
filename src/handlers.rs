@@ -38,9 +38,9 @@ use crate::{
 pub const COMMANDS: Commands = Commands::flat(&[Spec::new(
     "link",
     "🔗",
-    "Alternative zu einem Link zeigen (als Antwort auf die Nachricht, oder mit dem Link dahinter)",
+    "Show the alternative to a link (as a reply to the message, or with the link after it)",
 )
-.usage("[Link]")]);
+.usage("[link]")]);
 
 /// When a send or a lookup that failed is tried again (the pipeline hands the event over
 /// again, three times in all).
@@ -118,10 +118,17 @@ pub async fn on_message(state: State, event: Event, said: Said) -> Outcome {
         if state.answer_to(source, room).await?.is_some() {
             return Ok(());
         }
-        let message = related(answer::message(&wanted), source, said.thread_root());
+        let message = related(
+            answer::message(&wanted, state.links.instance_name.as_deref()),
+            source,
+            said.thread_root(),
+        );
         let shown = Shown {
             asked: false,
-            shows: Some(answer::fingerprint(&wanted)),
+            shows: Some(answer::fingerprint(
+                &wanted,
+                state.links.instance_name.as_deref(),
+            )),
         };
         state
             .post(&event.room, source, &message, false, shown)
@@ -274,12 +281,19 @@ impl State {
             .unwrap_or_default();
         let shown = Shown {
             asked,
-            shows: Some(answer::fingerprint(&wants)),
+            shows: Some(answer::fingerprint(
+                &wants,
+                self.links.instance_name.as_deref(),
+            )),
         };
         match answer {
             None if wants.is_empty() => Ok(Change::Nothing),
             None => {
-                let message = related(answer::message(&wants), source, now.thread_root.as_ref());
+                let message = related(
+                    answer::message(&wants, self.links.instance_name.as_deref()),
+                    source,
+                    now.thread_root.as_ref(),
+                );
                 // anew: an earlier answer may have been taken away (an edit without links)
                 self.post(room, source, &message, true, shown).await?;
                 Ok(Change::Posted)
@@ -298,7 +312,8 @@ impl State {
             Some(answer) => {
                 // one edit per event that asks for one, whatever it is tried
                 let key = SendKey::new("link-edit", &trigger.event_id).part(&answer);
-                let edit = answer::message(&wants).edit(&answer, Notify::Nobody);
+                let edit = answer::message(&wants, self.links.instance_name.as_deref())
+                    .edit(&answer, Notify::Nobody);
                 send::post(room, &edit, &key).await?;
                 self.store.set_shown(source, shown).await?;
                 Ok(Change::Edited)

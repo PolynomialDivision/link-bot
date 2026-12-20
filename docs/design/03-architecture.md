@@ -32,9 +32,9 @@ Example for the supplied synthetic reel with igsh removed, using the example con
 ```json
 {
   "msgtype": "m.notice",
-  "body": "Instagram alternativ öffnen ↗ https://photos.example.org/reel/ABC123/",
+  "body": "Instagram ↗ https://photos.example.org/reel/ABC123/",
   "format": "org.matrix.custom.html",
-  "formatted_body": "<a href=\"https://photos.example.org/reel/ABC123/\">Instagram alternativ öffnen ↗</a>",
+  "formatted_body": "<a href=\"https://photos.example.org/reel/ABC123/\">Instagram ↗</a>",
   "m.mentions": {},
   "m.relates_to": {"m.in_reply_to": {"event_id": "$source"}}
 }
