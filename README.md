@@ -1,0 +1,280 @@
+# link-bot
+
+A Matrix bot that answers a link to a social network with the same post, video or profile on a
+privacy frontend the operator chose.
+
+```
+Alice   schaut mal https://www.instagram.com/reel/ABC123/?igsh=…
+link-bot  ↳ Instagram alternativ öffnen ↗            (→ https://kittygram.example.org/reel/ABC123)
+```
+
+The bot rewrites addresses and does nothing else. It fetches no page, opens no link, resolves
+no short link, makes no preview and has no account on any platform. Its only network peer is
+the Matrix homeserver.
+
+- Seven platforms: Instagram, X/Twitter, YouTube, Reddit, TikTok, Imgur, Twitch.
+- Eleven frontends: Kittygram; Nitter, Teapawt; Invidious, Piped; Redlib; ProxiTok, Tokai;
+  Rimgo; SafeTwitch, lurk.
+- Per platform one service: frontend, instance, mode (`automatic`, `on_demand`, `disabled`),
+  with overrides per room. Nothing has a destination by default.
+- One quiet notice per message; it follows the message's edits and goes when the message is
+  deleted.
+
+Which frontend to choose, and what each needs to run:
+[docs/FRONTEND-RECOMMENDATIONS.md](docs/FRONTEND-RECOMMENDATIONS.md). Where this differs from
+the first design: [docs/design/ARCHITECTURE-REVIEW.md](docs/design/ARCHITECTURE-REVIEW.md).
+State of the work: [docs/IMPLEMENTATION-STATUS.md](docs/IMPLEMENTATION-STATUS.md).
+
+## What a user sees
+
+A message with a known link gets one reply from the bot, an `m.notice` without mentions, in
+the message's thread if it has one:
+
+- one link: `Instagram alternativ öffnen ↗`
+- several: `Alternativ öffnen: Instagram 1 ↗ · Instagram 2 ↗ · Reddit ↗` (at most `max_links`)
+
+The bot says "alternativ öffnen" and promises nothing about the frontend: whether a post opens
+without an account there depends on the instance and on the platform that day.
+
+`!link` asks for the services that answer `on_demand`:
+
+- as a reply to a message: the alternatives for that message's links;
+- `!link <link>`: the alternative for that link.
+
+Without a link it knows it answers `🔗 Dafür kenne ich hier keine Alternative.`; when the
+answer is already there, `🔗 Die Alternative steht schon unter der Nachricht.`; alone, how it
+is used. In a room where every service is off it stays silent.
+
+The message is edited: the answer is edited in place, taken away (no link left) or posted (the
+first link came with the edit). The message is deleted: the answer is deleted. Only the
+sender's own edits count.
+
+Not answered: other bots and bridges named in `ignore_users`, notices, the bot itself, quoted
+text (a reply's fallback, `>` lines, `<blockquote>`), code, spoilers, links that already point
+at the configured instance, and anything sent more than ten minutes before the bot saw it (it
+reads no history).
+
+## Configuration
+
+`config.toml` (see [config.toml.example](config.toml.example)); `[matrix]` and `[security]` are
+[mxbot-common](https://github.com/PolynomialDivision/mxbot-common)'s.
+
+```toml
+[links]
+ignore_users = ["@bridge:example.org"]   # never answered
+max_links = 5                            # alternatives in one answer, 1 to 20
+
+[links.services.instagram]
+frontend = "kittygram"                   # the software; the bot knows its routes
+url = "https://kittygram.example.org"    # the instance's origin
+mode = "automatic"                       # automatic | on_demand | disabled
+
+[links.rooms."!room:example.org"]
+default = "on_demand"                    # every service in this room
+instagram = "automatic"                  # this one
+```
+
+| Key | Meaning |
+|---|---|
+| `links.services.<platform>` | `instagram`, `twitter`, `youtube`, `reddit`, `tiktok`, `imgur`, `twitch`. A platform without a table is not answered. |
+| `frontend` | `kittygram` · `nitter`, `teapawt` · `invidious`, `piped` · `redlib` · `proxitok`, `tokai` · `rimgo` · `safetwitch`, `lurk`. Must be one for the platform. |
+| `url` | `https://host[:port]`; `http://` for an instance inside a private network (logged as a warning). No path, query, fragment or credentials; not a platform's own host. |
+| `mode` | `automatic`: every message with such a link. `on_demand`: only on `!link`. `disabled`: prepared, off. |
+| `links.rooms."<room id>"` | `default` and/or a platform's name, each a mode. |
+
+Which mode applies in a room: the room's setting for the platform, else the room's `default`,
+else the service's `mode`. A disabled service stays off under a room's `default`; only the
+room's own setting for that platform switches it on there (a trial in one room).
+
+Everything is checked before the bot connects; a mistake is refused with its place
+(`[links.services.instagram] frontend = "redlib" is a frontend of reddit, not of instagram`). Changing a
+destination, a mode or a room is an edit of this file and a restart; nothing is compiled in.
+Answers already posted keep the address they were posted with.
+
+## What is rewritten
+
+"Local" below: the address is rewritten from its own text. The bot never asks a server what a
+link means. Short and share links are handed on only to a frontend that resolves them itself.
+Everything not listed is left unanswered. Tracking parameters (`igsh`, `si`, `utm_*`, `s`, `t`
+on X, `share_id`, …) are dropped because only what the bot understood is written.
+
+### Instagram → Kittygram
+
+| Link | Becomes |
+|---|---|
+| `/p/ID`, `/USER/p/ID`, `/tv/ID` | `/p/ID` |
+| `/reel/ID`, `/reels/ID`, `/USER/reel/ID` | `/reel/ID` |
+| `/USER`, `/USER/reels` | `/USER`, `/USER/reels` |
+
+Hosts: `instagram.com`, `www.`, `m.`, `instagr.am`. Not supported: stories and highlights
+(Kittygram has no route), `/share/…` and `/s/…` share links (only Instagram can say which post
+they mean; the bot does not ask), `explore`, tags, `tagged`, direct, accounts. `img_index` is
+dropped (Kittygram shows the whole post).
+
+### X/Twitter → Nitter or Teapawt (the same addresses)
+
+| Link | Becomes |
+|---|---|
+| `/USER/status/ID`, `…/photo/N`, `…/video/N`, `/USER/statuses/ID` | `/USER/status/ID` |
+| `/i/status/ID`, `/i/web/status/ID` | `/i/status/ID` |
+| `/USER`, `/USER/with_replies`, `/USER/media` | `/USER` |
+
+Hosts: `twitter.com`, `x.com`, each with `www.`, `mobile.`, `m.`. Not supported: `t.co` (a
+redirect to anywhere; resolving it needs a request), lists, spaces, search, hashtags, intents,
+media hosts.
+
+### YouTube → Invidious or Piped (the same addresses)
+
+| Link | Becomes |
+|---|---|
+| `/watch?v=ID`, `youtu.be/ID`, `/shorts/ID`, `/live/ID`, `/embed/ID`, `/v/ID`, `/e/ID` | `/watch?v=ID` |
+| …with `t=`, `start=`, `time_continue=`, `#t=` (`90`, `90s`, `1m30s`, `1h2m3s`) | `&t=<seconds>` |
+| …with `list=` (and `index=`) | `&list=…&index=…` |
+| `/playlist?list=ID`, `/embed/videoseries?list=ID` | `/playlist?list=ID` |
+| `/channel/UC…`, `/@handle`, `/c/NAME`, `/user/NAME` (any tab) | the same, without the tab |
+| `/clip/ID` | `/clip/ID` |
+
+Hosts: `youtube.com`, `www.`, `m.`, `music.`, `youtube-nocookie.com`, `youtu.be`. Not
+supported: search, feeds, community posts, hashtags. Shorts open as ordinary videos. A
+`music.youtube.com` link opens the video, not a music player.
+
+### Reddit → Redlib
+
+| Link | Becomes |
+|---|---|
+| `/r/SUB/comments/ID[/title]` | `/r/SUB/comments/ID` |
+| `/r/SUB/comments/ID/title/COMMENT[?context=N]` | `/r/SUB/comments/ID/_/COMMENT[?context=N]` |
+| `/comments/ID`, `redd.it/ID`, `/gallery/ID` | `/comments/ID` |
+| `/user/NAME/comments/ID[/title]` | `/user/NAME/comments/ID` |
+| `/r/SUB/s/CODE` (the apps' share link) | `/r/SUB/s/CODE` — Redlib resolves it |
+| `/r/SUB`, `/user/NAME`, `/u/NAME` | `/r/SUB`, `/user/NAME` |
+| `i.redd.it/FILE` (jpg, jpeg, png, gif, webp) | `/img/FILE` |
+
+Hosts: `reddit.com` with `www.`, `old.`, `new.`, `np.`, `m.`, `amp.`, `sh.`; `redd.it`;
+`i.redd.it`. Not supported: `v.redd.it` (Redlib has no page for a bare video ID),
+`preview.redd.it` (signed addresses), `/u/NAME/s/CODE`, wiki, search, polls, listing sorts.
+
+### TikTok → ProxiTok or Tokai
+
+| Link | ProxiTok | Tokai |
+|---|---|---|
+| `/@USER/video/ID` | `/@USER/video/ID` | `/@USER/video/ID` |
+| `/@USER` | `/@USER` | — (no profile pages) |
+| `vm.tiktok.com/CODE` | `/@placeholder/video/CODE` | `/CODE` |
+| `vt.tiktok.com/CODE` | `/@placeholder/video/CODE` | — |
+| `tiktok.com/t/CODE` | `/t/CODE` | — |
+
+The short codes are resolved by the frontend, not by the bot. `/@placeholder/video/CODE` is
+ProxiTok's own convention for them. Not supported: photo posts, live, tags, music, discover.
+
+### Imgur → Rimgo
+
+| Link | Becomes |
+|---|---|
+| `/ID` | `/ID` |
+| `/a/ID`, `/a/some-title-ID` | `/a/ID` |
+| `/gallery/ID`, `/gallery/some-title-ID`, `/t/TAG/ID` | `/gallery/ID` |
+| `i.imgur.com/ID.ext`, `imgur.com/ID.ext` (jpg, jpeg, png, gif, gifv, webp, mp4, webm) | `/ID.ext` |
+| `/user/NAME` | `/user/NAME` |
+
+Hosts: `imgur.com`, `www.`, `m.`, `i.imgur.com`. Not supported: `/r/SUB/ID`, search, upload,
+`i.stack.imgur.com` (another service).
+
+### Twitch → SafeTwitch or lurk
+
+| Link | SafeTwitch | lurk |
+|---|---|---|
+| `/CHANNEL` (any tab) | `/CHANNEL` | `/CHANNEL` |
+| `/videos/ID`, `/CHANNEL/v/ID` | `/videos/ID` (the `t=` position is lost) | — |
+| `/CHANNEL/clip/SLUG` | `/CHANNEL/clip/SLUG` | — |
+| `clips.twitch.tv/SLUG` | `/clip/SLUG` | — |
+
+Hosts: `twitch.tv`, `www.`, `m.`, `clips.twitch.tv`. Not supported: directory, search,
+settings, embeds.
+
+### What every link must pass
+
+`http` or `https`, the platform's exact host (no lookalike, no trailing dot, no port, no
+credentials), a path of the listed shape, identifiers of the platform's alphabet and length.
+Nothing percent-encoded is decoded into a path. The answer's address is built from the
+configured origin and the validated identifiers; a test mangles 40 000 links and checks that
+none leaves the instance.
+
+## Privacy
+
+- The operator of an instance sees who opens what there (address, time, browser). For an
+  instance you run, that is you. A public instance is a third party you choose to trust; the
+  bot never chooses one, has no list of them and no fallback.
+- The bot's answer is a message in the room like any other: the homeserver and the room's
+  members see it, encrypted in an encrypted room.
+- The bot keeps, per answered message, two event IDs, the room, a time, one flag and a
+  fingerprint (a number) of what the answer shows, for 30 days and at most 50 000 rows
+  (`store/link-bot.sqlite3`, `secure_delete`). No text, no link, no sender.
+- The log names event IDs and rooms, never a message's text or a link. At the start it names
+  each service's platform, frontend and instance.
+- No platform credentials exist in the bot. A frontend that needs an account (Nitter, Teapawt)
+  holds it itself; that is the instance operator's matter.
+
+## What is and is not guaranteed
+
+- A message is answered at most once. The answer's transaction ID is derived from the
+  message's event ID, so a crash between sending and noting it down ends with the same answer,
+  not a second one. This is at-most-once per message, not exactly-once: a message the bot first
+  sees more than ten minutes late (a long outage) is not answered.
+- Edits and deletions reach the answer for 24 hours after they were sent and while the answer's
+  row is kept (30 days).
+- A failed send is tried again with the same transaction ID.
+- An answer a moderator deleted stays deleted; the bot does not notice and does not repost.
+- In an encrypted room, events sent in the clear are ignored. A message that could not be
+  decrypted at first is answered when its key arrives within ten minutes.
+- The bot relies on the homeserver to accept only authorised edits and redactions.
+- Whether the frontend can show the content is not checked. An instance that is down, rate
+  limited or outdated gives the reader an error page.
+
+## Running it
+
+```sh
+cp config.toml.example config.toml      # then edit
+cargo run -- config.toml
+```
+
+The Matrix store and `link-bot.sqlite3` are kept in `./store` (`STORE_PATH`). `Dockerfile`
+builds the image as the fleet's other bots do (config at `/app/config/config.toml`, store at
+`/app/store`; run it as an unprivileged user with the config read-only). Health: `link-bot --healthcheck` (mxbot-common's).
+
+## Development
+
+```sh
+cargo test          # URL tables per frontend, extraction, config, Matrix behaviour (mock homeserver)
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+| Module | What it holds |
+|---|---|
+| `src/rewrite/` | `recognise(url) → Content`, `route(content, frontend) → Route`; one file per platform; no I/O |
+| `src/extract.rs` | the links of a message (plain text and Matrix HTML) |
+| `src/config.rs` | `[links]`, checked; which service answers in which room |
+| `src/answer.rs` | which alternatives a message gets, and the notice's text |
+| `src/handlers.rs` | messages, `!link`, edits, deletions |
+| `src/store.rs` | the ledger of answers |
+
+**Another link format.** Add the case to the platform's table in `src/rewrite/tests.rs`
+(source, expected path), then to `recognise` in the platform's file. Read the frontend's router
+first; a route the frontend does not serve is a broken answer.
+
+**Another frontend for a platform.** A variant in `Frontend` (`rewrite/mod.rs`), its routes in
+the platform's `route`, a table in `tests.rs`. Where it shares another frontend's addresses, it
+shares the arm (Nitter/Teapawt, Invidious/Piped).
+
+**Another platform.** A variant in `Platform`, a file with host table, `recognise` and `route`,
+its `Content` variants, tables in `tests.rs`. Nothing else changes: configuration, extraction
+and Matrix handling work on `Platform` and `Frontend`.
+
+## Limits
+
+- No frontend was called while this was written: the routes are read from the frontends'
+  source (2026-12-20), not checked against running instances.
+- German texts only.
+- One frontend per platform; no choice per room and no second instance to fall back on.
+- No short-link resolution in the bot, by design (see "What is rewritten").
