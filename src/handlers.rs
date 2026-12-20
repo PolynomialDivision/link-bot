@@ -209,6 +209,10 @@ pub async fn on_command(state: State, event: Event, command: Command) -> Outcome
         (event.event_id.clone(), now)
     } else if let Some(target) = said.replied_to() {
         match read_now(&event.room, target).await {
+            // never answered stays so, whoever asks
+            Lookup::Now(now) if state.links.ignore_users.contains(&now.sender) => {
+                return state.tell(&event, said, told::NOTHING).await
+            }
             Lookup::Now(now) => (target.clone(), now),
             Lookup::Gone => return state.tell(&event, said, told::NOTHING).await,
             Lookup::Later => return Outcome::RetryIn(ASK_AGAIN),

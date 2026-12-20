@@ -862,6 +862,13 @@ async fn link_with_a_link_and_link_with_nothing() {
                 .event_id(event_id!("$gone"))
                 .into_raw_sync(),
             said("@bridge:example.org", "$ignored", &format!("!link {VIDEO}")),
+            // about a message of someone who is never answered
+            said("@bridge:example.org", "$bridged", VIDEO),
+            from(ALICE)
+                .text_msg("!link")
+                .reply_to(event_id!("$bridged"))
+                .event_id(event_id!("$about-bridged"))
+                .into_raw_sync(),
         ])
         .await;
     use crate::answer::told;
@@ -872,6 +879,7 @@ async fn link_with_a_link_and_link_with_nothing() {
             message("", "$alone", told::USAGE),
             message("", "$nothing", told::NOTHING),
             message("", "$gone", told::NOTHING),
+            message("", "$about-bridged", told::NOTHING),
         ]
     );
     // every one of them a notice that names nobody
