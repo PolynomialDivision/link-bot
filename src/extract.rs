@@ -1,11 +1,12 @@
 //! The links a message shows. Pure: text in, URLs out.
 //!
 //! A formatted message is read as its HTML (what clients display): the `href` of every
-//! anchor and what looks like a link in the text between. A message without HTML is read as
-//! its text. Not read: the quoted message of a reply (`mx-reply`), quotations, code and
+//! anchor and what looks like a link in the text between. A message without HTML, or with
+//! HTML nested too deep to parse, is read as its text. Not read: the quoted message of a reply (`mx-reply`), quotations, code and
 //! spoilers. Nothing here knows the platforms, except to tell a link written without its
 //! scheme (`youtu.be/…`) from a word with a dot in it.
 
+use mxbot_common::format::html_nests_too_deep;
 use ruma_html::{Html, NodeData, NodeRef};
 use url::Url;
 
@@ -27,8 +28,10 @@ pub fn links(plain: &str, html: Option<&str>, known_host: impl Fn(&str) -> bool)
         return found.urls;
     }
     match html {
-        Some(html) => found.read_html(html),
-        None => {
+        // Not one nested too deep: the parser's tree is dropped level by level, and the
+        // deepest that fits into an event takes a megabyte of stack for that alone.
+        Some(html) if !html_nests_too_deep(html) => found.read_html(html),
+        _ => {
             for line in plain.lines().filter(|line| !line.starts_with('>')) {
                 found.read_text(line);
             }
@@ -269,12 +272,31 @@ mod tests {
 
     #[test]
     fn deep_nesting_is_read_without_recursion() {
+        let depth = mxbot_common::format::MAX_HTML_DEPTH;
         let html = format!(
             "{}https://a.example/deep{}",
-            "<div>".repeat(5000),
-            "</div>".repeat(5000)
+            "<div>".repeat(depth),
+            "</div>".repeat(depth)
         );
-        // whatever the parser makes of it, reading it ends
-        let _ = read("", Some(&html));
+        assert_eq!(read("", Some(&html)), ["https://a.example/deep"]);
+    }
+
+    /// The deepest nesting that fits into an event: parsing it and dropping the tree
+    /// overflowed the stack (on the runtime's 2 MiB stacks, as here). Read as its text.
+    #[test]
+    fn a_message_nested_too_deep_to_parse_is_read_as_its_text() {
+        let read_on_a_worker = |html: String| {
+            std::thread::Builder::new()
+                .stack_size(2 * 1024 * 1024)
+                .spawn(move || read("see https://a.example/plain", Some(&html)))
+                .unwrap()
+                .join()
+                .expect("read without ending the thread")
+        };
+        for nested in ["<i>".repeat(21_000), "<div><!--</div>-->".repeat(3_500)] {
+            let html = nested + "https://a.example/deep";
+            assert!(html.len() < 65_000, "fits into an event");
+            assert_eq!(read_on_a_worker(html), ["https://a.example/plain"]);
+        }
     }
 }
