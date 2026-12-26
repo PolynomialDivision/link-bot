@@ -94,4 +94,5 @@ Not run: image build, a real homeserver, E2EE with real clients, any frontend.
 - `/tv/` → `/p/` (Kittygram) and `/gallery/ID` → `/comments/ID` (Redlib) are assumptions.
 - ProxiTok is stale; its `vm.`/`vt.` convention is from its source, not from a running instance.
 - German texts only.
-- An answer deleted by a moderator is not reposted, also not by `!link`.
+- An answer deleted by a moderator is not reposted when the message is edited; `!link` about
+  the message posts a new one.

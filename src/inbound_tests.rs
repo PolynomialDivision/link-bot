@@ -1103,6 +1103,68 @@ async fn shares_end_with_the_message_or_the_answer() {
 }
 
 #[tokio::test]
+async fn a_deleted_answer_comes_back_only_when_someone_asks_for_it() {
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench.deliver(vec![said(ALICE, "$m", POST)]).await;
+    bench.deliver(vec![redaction(BOB, "$r", "$sent-1")]).await;
+    assert_eq!(gate.ended(), [1]);
+    // an edit of the message does not bring it back
+    bench.deliver(vec![edit(ALICE, "$e", "$m", REEL)]).await;
+    assert_eq!((gate.made().len(), bench.sends().await.len()), (1, 1));
+
+    // `!link` does: a new answer with a new share, not "already below the message". (Two
+    // requests: the homeserver answers the first with the old message, which it says is deleted.)
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path_regex(r"/event/(%24|\$)sent-1$"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+            "type": "m.room.message",
+            "event_id": "$sent-1",
+            "room_id": ROOM,
+            "sender": "@bot:example.org",
+            "origin_server_ts": 1,
+            "content": {},
+            "unsigned": {"redacted_because": {
+                "type": "m.room.redaction",
+                "redacts": "$sent-1",
+                "sender": BOB,
+                "event_id": "$r",
+                "origin_server_ts": 2,
+                "content": {"redacts": "$sent-1"},
+            }},
+        })))
+        .with_priority(1)
+        .mount(bench.server.server().server())
+        .await;
+    let ask = |id: &str| {
+        from(BOB)
+            .text_msg("!link")
+            .reply_to(event_id!("$m"))
+            .event_id(<&EventId>::try_from(id).unwrap())
+            .into_raw_sync()
+    };
+    bench.deliver(vec![ask("$ask")]).await;
+    let sends = bench.sends().await;
+    assert_eq!(sends.len(), 3, "{sends:?}");
+    assert_eq!(sends[1], sends[2]);
+    assert!(
+        sends[1].3.contains(&ShareGate::base(2, "ig.example.org")),
+        "{sends:?}"
+    );
+    assert_eq!(bench.state.store.share_rows(), registered(&[2]));
+    assert_eq!(gate.ended(), [1]);
+    let rows = bench.state.store.rows();
+    assert_eq!(rows.len(), 1);
+    assert_ne!(rows[0].2, "$sent-1");
+
+    // that one is the answer now: asked again it is said, and an edit changes it
+    bench.deliver(vec![ask("$ask-again")]).await;
+    assert_eq!(
+        bench.sends().await[3..],
+        [message("", "$ask-again", crate::answer::told::THERE)]
+    );
+}
+
+#[tokio::test]
 async fn an_edit_replaces_the_shares_only_when_the_answer_changes() {
     quick_retries();
     let (bench, gate) = sharing_bot(&closed_state()).await;

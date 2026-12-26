@@ -310,8 +310,8 @@ none leaves the instance.
 - Edits and deletions reach the answer for 24 hours after they were sent and while the answer's
   row is kept (30 days).
 - A failed send is tried again with the same transaction ID.
-- An answer a moderator deleted stays deleted: the bot ends its share links and changes nothing
-  when the message is edited.
+- An answer somebody deleted stays deleted: the bot ends its share links and changes nothing
+  when the message is edited. `!link` about the message brings a new answer.
 - In an encrypted room, events sent in the clear are ignored. A message that could not be
   decrypted at first is answered when its key arrives within ten minutes.
 - The bot relies on the homeserver to accept only authorised edits and redactions.

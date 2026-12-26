@@ -319,6 +319,7 @@ impl State {
             Some(_) => self.store.shown(source).await?.unwrap_or_default(),
             None => Shown::default(),
         };
+        let asks = asked;
         let asked = asked || kept.asked;
         let wants = now
             .text
@@ -331,6 +332,18 @@ impl State {
                 &wants,
                 self.links.instance_name.as_deref(),
             )),
+        };
+        let answer = match answer {
+            // somebody deleted the answer: an edit of the message does not bring it back, someone
+            // who asks for it now (`!link`) gets it anew
+            Some(_) if !wants.is_empty() && self.store.is_gone(source).await? => {
+                if !asks {
+                    return Ok(Change::Nothing);
+                }
+                self.store.answers.forget(source.as_str()).await?;
+                None
+            }
+            answer => answer,
         };
         match answer {
             None if wants.is_empty() => Ok(Change::Nothing),
@@ -345,8 +358,6 @@ impl State {
                 self.withdraw(room, source, &answer).await?;
                 Ok(Change::Withdrawn)
             }
-            // somebody deleted it: it stays so
-            Some(_) if self.store.is_gone(source).await? => Ok(Change::Nothing),
             // it shows that already (the usual edit: a typo, not the link)
             Some(_) if kept.shows == shown.shows => {
                 if kept.asked != asked {
