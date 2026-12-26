@@ -14,6 +14,7 @@ use mxbot_common::{
     command::{Commands, Spec},
     dispatch::{self, Command, Edit, Event, Origin, Outcome, Redaction, Said},
     format::{Message, Notify},
+    frontends::Platform,
     matrix_sdk::{
         ruma::{
             events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent},
@@ -30,7 +31,6 @@ use tracing::{info, warn};
 use crate::{
     answer::{self, alternatives, told, Text},
     config::Links,
-    rewrite::Platform,
     store::{Shown, Store},
 };
 

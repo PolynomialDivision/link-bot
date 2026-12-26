@@ -3,17 +3,16 @@
 
 use mxbot_common::{
     format::{html_escape, Message},
+    frontends::{self, Platform, Url},
     matrix_sdk::ruma::{
         events::room::message::{MessageFormat, MessageType},
         RoomId,
     },
 };
-use url::Url;
 
 use crate::{
     config::{Links, Mode},
     extract,
-    rewrite::{self, Platform},
 };
 
 /// A message's text as people see it.
@@ -55,13 +54,13 @@ pub struct Alternative {
 /// most `links.max_links`. `asked`: someone asked for them, so the services that answer on
 /// demand count too. A link whose alternative the message shows itself is left out.
 pub fn alternatives(links: &Links, room: &RoomId, text: &Text, asked: bool) -> Vec<Alternative> {
-    let urls = extract::links(&text.plain, text.html.as_deref(), rewrite::knows_host);
+    let urls = extract::links(&text.plain, text.html.as_deref(), frontends::knows_host);
     let mut alternatives: Vec<Alternative> = Vec::new();
     for url in &urls {
         if alternatives.len() >= links.max_links {
             break;
         }
-        let Some(content) = rewrite::recognise(url) else {
+        let Some(content) = frontends::recognise(url) else {
             continue;
         };
         let platform = content.platform();
@@ -71,10 +70,9 @@ pub fn alternatives(links: &Links, room: &RoomId, text: &Text, asked: bool) -> V
         if mode == Mode::OnDemand && !asked {
             continue;
         }
-        let Some(route) = rewrite::route(&content, service.frontend) else {
+        let Some(url) = service.instance.address(&content) else {
             continue;
         };
-        let url = route.on(&service.base);
         if !urls.contains(&url) && alternatives.iter().all(|other| other.url != url) {
             alternatives.push(Alternative { platform, url });
         }

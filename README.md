@@ -93,7 +93,7 @@ else the service's `mode`. A disabled service stays off under a room's `default`
 room's own setting for that platform switches it on there (a trial in one room).
 
 Everything is checked before the bot connects; a mistake is refused with its place
-(`[links.services.instagram] frontend = "redlib" is a frontend of reddit, not of instagram`). Changing a
+(`[links.services.instagram]: frontend = "redlib" is a frontend of reddit, not of instagram`). Changing a
 destination, a mode or a room is an edit of this file and a restart; nothing is compiled in.
 Answers already posted keep the address they were posted with.
 
@@ -253,31 +253,34 @@ builds the image as the fleet's other bots do (config at `/app/config/config.tom
 ## Development
 
 ```sh
-cargo test          # URL tables per frontend, extraction, config, Matrix behaviour (mock homeserver)
+cargo test          # extraction, config, Matrix behaviour (mock homeserver)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
 | Module | What it holds |
 |---|---|
-| `src/rewrite/` | `recognise(url) → Content`, `route(content, frontend) → Route`; one file per platform; no I/O |
 | `src/extract.rs` | the links of a message (plain text and Matrix HTML) |
 | `src/config.rs` | `[links]`, checked; which service answers in which room |
 | `src/answer.rs` | which alternatives a message gets, and the notice's text |
 | `src/handlers.rs` | messages, `!link`, edits, deletions |
 | `src/store.rs` | the ledger of answers |
 
-**Another link format.** Add the case to the platform's table in `src/rewrite/tests.rs`
+From a link to its address on a frontend is `mxbot_common::frontends` (shared with radar-bot):
+`recognise(url) → Content`, `route(content, frontend) → Route`, one file per platform, no I/O.
+Its tests are the URL tables per frontend.
+
+**Another link format.** Add the case to the platform's table in `src/frontends/tests.rs` there
 (source, expected path), then to `recognise` in the platform's file. Read the frontend's router
 first; a route the frontend does not serve is a broken answer.
 
-**Another frontend for a platform.** A variant in `Frontend` (`rewrite/mod.rs`), its routes in
+**Another frontend for a platform.** A variant in `Frontend` (`frontends/mod.rs`), its routes in
 the platform's `route`, a table in `tests.rs`. Where it shares another frontend's addresses, it
 shares the arm (Nitter/Teapawt/teapot, Invidious/Piped).
 
 **Another platform.** A variant in `Platform`, a file with host table, `recognise` and `route`,
-its `Content` variants, tables in `tests.rs`. Nothing else changes: configuration, extraction
-and Matrix handling work on `Platform` and `Frontend`.
+its `Content` variants, tables in `tests.rs`. Nothing changes in this repository but the
+example configuration: extraction and Matrix handling work on `Platform` and `Frontend`.
 
 ## Limits
 

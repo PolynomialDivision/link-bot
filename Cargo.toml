@@ -9,7 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-mxbot-common = { git = "https://github.com/PolynomialDivision/mxbot-common" }
+# `frontends`: from a link to a platform to the same content on a frontend.
+mxbot-common = { git = "https://github.com/PolynomialDivision/mxbot-common", features = ["frontends"] }
 # The HTML of a formatted message, read as a tree; already in the tree through ruma.
 ruma-html = "0.10"
 serde = { version = "1", features = ["derive"] }

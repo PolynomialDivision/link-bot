@@ -6,15 +6,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use mxbot_common::{
     config::{MatrixConfig, SecurityConfig},
+    frontends::{Frontend, Instance, Platform},
     matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId},
 };
 use serde::Deserialize;
-use url::Url;
-
-use crate::rewrite::{self, Frontend, Platform};
 
 #[derive(Deserialize)]
 pub struct Config {
@@ -92,11 +90,10 @@ pub struct Links {
     rooms: BTreeMap<OwnedRoomId, Room>,
 }
 
-/// A platform's frontend: the software (its routes) and the operator's instance of it.
+/// A platform's frontend: the operator's instance of it, and when it answers.
 #[derive(Clone, Debug)]
 pub struct Service {
-    pub frontend: Frontend,
-    pub base: Url,
+    pub instance: Instance,
     mode: Mode,
 }
 
@@ -136,20 +133,12 @@ impl LinksConfig {
 
         let mut services = BTreeMap::new();
         for (platform, service) in self.services {
-            let at = format!("[links.services.{}]", platform.key());
-            ensure!(
-                service.frontend.platform() == platform,
-                "{at} frontend = {:?} is a frontend of {}, not of {}",
-                service.frontend.key(),
-                service.frontend.platform().key(),
-                platform.key()
-            );
-            let base = instance(&service.url).with_context(|| format!("{at} url"))?;
+            let instance = Instance::new(platform, service.frontend, &service.url)
+                .with_context(|| format!("[links.services.{}]", platform.key()))?;
             services.insert(
                 platform,
                 Service {
-                    frontend: service.frontend,
-                    base,
+                    instance,
                     mode: service.mode,
                 },
             );
@@ -182,32 +171,6 @@ impl LinksConfig {
             rooms,
         })
     }
-}
-
-/// The instance at `url`: an origin (`https://host` or `https://host:port`) and nothing
-/// else, and not a host of one of the platforms themselves.
-fn instance(url: &str) -> Result<Url> {
-    let parsed = Url::parse(url).with_context(|| format!("{url:?} is no URL"))?;
-    ensure!(
-        matches!(parsed.scheme(), "https" | "http"),
-        "{url:?} must start with https:// (or http:// inside a private network)"
-    );
-    ensure!(
-        parsed.username().is_empty() && parsed.password().is_none(),
-        "the URL must not carry credentials"
-    );
-    ensure!(
-        parsed.path() == "/" && parsed.query().is_none() && parsed.fragment().is_none(),
-        "{url:?} must be the instance's origin, without path, query or fragment"
-    );
-    let Some(host) = parsed.host_str() else {
-        bail!("{url:?} has no host");
-    };
-    ensure!(
-        !rewrite::knows_host(host),
-        "{url:?} is the platform itself, not a frontend"
-    );
-    Ok(parsed)
 }
 
 impl Links {
@@ -323,9 +286,9 @@ mod tests {
         let (service, mode) = links
             .service(room("!a:example.org"), Platform::Instagram)
             .unwrap();
-        assert_eq!(service.base.as_str(), "https://ig.example.org/");
+        assert_eq!(service.instance.base.as_str(), "https://ig.example.org/");
         assert_eq!(
-            (service.frontend, mode),
+            (service.instance.frontend, mode),
             (Frontend::Kittygram, Mode::Automatic)
         );
         let (_, mode) = links
@@ -422,11 +385,8 @@ mod tests {
         for (toml, says) in [
             (service("redlib", "https://yt.example.org"), "frontend of reddit"),
             (service("invidious", "yt.example.org"), "no URL"),
-            (service("invidious", "ftp://yt.example.org"), "https://"),
             (service("invidious", "https://user:pw@yt.example.org"), "credentials"),
             (service("invidious", "https://yt.example.org/watch"), "origin"),
-            (service("invidious", "https://yt.example.org/?a=b"), "origin"),
-            (service("invidious", "https://www.youtube.com"), "platform itself"),
             (service("nonsense", "https://yt.example.org"), "unknown variant"),
             ("max_links = 0".to_owned(), "max_links"),
             (format!("instance_name = \"{}\"", "x".repeat(33)), "instance_name"),
@@ -446,17 +406,5 @@ mod tests {
             };
             assert!(error.contains(says), "{toml}\n→ {error}");
         }
-    }
-
-    #[test]
-    fn an_instance_may_have_a_port_and_plain_http() {
-        let links = links(
-            "[services.reddit]\nfrontend = \"redlib\"\nurl = \"http://redlib.lan:8080\"\nmode = \"automatic\"",
-        )
-        .unwrap();
-        let (service, _) = links
-            .service(room("!a:example.org"), Platform::Reddit)
-            .unwrap();
-        assert_eq!(service.base.as_str(), "http://redlib.lan:8080/");
     }
 }

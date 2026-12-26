@@ -7,7 +7,6 @@ mod extract;
 mod handlers;
 #[cfg(test)]
 mod inbound_tests;
-mod rewrite;
 mod store;
 
 use std::time::Duration;
@@ -44,11 +43,11 @@ async fn main() -> Result<()> {
     for (platform, service) in links.services() {
         info!(
             platform = platform.key(),
-            frontend = service.frontend.key(),
-            instance = %service.base,
+            frontend = service.instance.frontend.key(),
+            instance = %service.instance.base,
             "Service configured"
         );
-        if service.base.scheme() == "http" {
+        if service.instance.base.scheme() == "http" {
             warn!(
                 platform = platform.key(),
                 "The instance is reached without TLS: for a private network only"
