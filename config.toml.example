@@ -23,6 +23,16 @@ max_links = 5
 # Without it the answer is "Instagram ↗". One line, at most 32 characters.
 # instance_name = "Our House"
 
+# Optional, for frontends behind a login: in these rooms the answers' links are share links,
+# which open the frontend for a short session without the login. The operator's share gate makes
+# them; the bot asks for one per site and answer, and ends it when the answer goes. Only in rooms
+# that are closed when the answer is posted: no public join rule, encrypted, no world-readable
+# history. Whoever gets such a link can open the site with it while it is valid.
+# [links.share]
+# url = "http://share-gate:8080"
+# token = "THE_BOTS_TOKEN_AT_THE_GATE"
+# rooms = ["!friends:example.org"]
+
 # One service per platform. Without a service a platform's links are not answered: the bot has
 # no default destination and never picks an instance itself.
 #

@@ -113,3 +113,11 @@ default = "disabled"
 [links.rooms."!friends:example.org"]
 default = "on_demand"
 instagram = "automatic"
+
+# Share links: in these rooms the bot's links open without the house login
+[links.share]
+url = "http://share-gate:8080"
+token = "EXAMPLE_TOKEN"
+rooms = [
+  "!friends:example.org",
+]

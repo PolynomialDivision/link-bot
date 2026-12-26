@@ -19,6 +19,7 @@ instance chosen. The next steps are the operator's (below).
 | Configuration: services, modes, rooms | done |
 | Matrix handling: answers, threads, edits, deletions, `!link` | done |
 | Store: ledger of answers (SQLite) | done |
+| Share links (`[links.share]`, `mxbot_common::share`), 2026-12-26 | done, tested against a mocked gate; not run against the real one |
 | Image (`Dockerfile`), example configuration | written; image **not built** (no Docker daemon on the build machine that day) |
 | Fleet configuration (operator's repository) | prepared and switched off, on a branch |
 | Live checks (homeserver, clients, frontends) | **not done** |
@@ -61,7 +62,8 @@ mappings Instagram `/tv/` → `/p/` and Reddit `/gallery/` → `/comments/` were
 
 See `design/ARCHITECTURE-REVIEW.md`. In short: ledger instead of a JSON index; the answer
 follows edits; short links only through frontends that resolve them; one command `!link`;
-services with modes and per-room overrides; no rate limiter; no HTTP client in the bot.
+services with modes and per-room overrides; no rate limiter; no HTTP client in the bot (since
+2026-12-26 one, for the operator's share gate only).
 
 ## Checks run (2026-12-20)
 
@@ -92,4 +94,4 @@ Not run: image build, a real homeserver, E2EE with real clients, any frontend.
 - `/tv/` → `/p/` (Kittygram) and `/gallery/ID` → `/comments/ID` (Redlib) are assumptions.
 - ProxiTok is stale; its `vm.`/`vt.` convention is from its source, not from a running instance.
 - German texts only.
-- An answer deleted by a moderator is not reposted and not noticed.
+- An answer deleted by a moderator is not reposted, also not by `!link`.

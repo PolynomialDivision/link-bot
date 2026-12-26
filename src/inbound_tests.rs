@@ -14,8 +14,8 @@ use mxbot_common::{
         serde::Raw,
         EventId, MilliSecondsSinceUnixEpoch, RoomId, TransactionId, UserId,
     },
+    testing::{closed_state, Homeserver, Sent, ShareGate, GATE_TOKEN},
     testing::{events, quick_retries, sdk_test::event_factory::EventFactory, security, wiremock},
-    testing::{Homeserver, Sent},
 };
 use serde_json::{json, Value};
 
@@ -157,6 +157,11 @@ fn raw(id: &str, sender: &str, content: Value) -> Raw<AnySyncTimelineEvent> {
 }
 
 async fn link_bot() -> Bench {
+    link_bot_with("").await
+}
+
+/// The bot with `more` in its `[links]`.
+async fn link_bot_with(more: &str) -> Bench {
     let server = Homeserver::new().await;
     let store_dir = std::env::temp_dir().join(format!("link-inbound-{}", TransactionId::new()));
     let bot = server
@@ -179,7 +184,7 @@ async fn link_bot() -> Bench {
         .respond_with(edits.clone())
         .mount(server.server().server())
         .await;
-    let links = toml::from_str::<LinksConfig>(LINKS)
+    let links = toml::from_str::<LinksConfig>(&format!("{LINKS}\n{more}"))
         .unwrap()
         .checked()
         .unwrap();
@@ -912,4 +917,268 @@ async fn a_room_answers_as_its_own_settings_say() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0].room, room(ASKED));
     assert_eq!(sent[0].in_reply_to(), Some("$m"));
+}
+
+/// The bot with a share gate that knows `ROOM`, whose state is `state`.
+async fn sharing_bot(state: &[Value]) -> (Bench, ShareGate) {
+    let gate = ShareGate::start().await;
+    let bench = link_bot_with(&format!("[share]\n{}", gate.config(&[room(ROOM)]))).await;
+    for id in [ROOM, OFF, ASKED] {
+        bench.server.room_state(room(id), state).await;
+    }
+    (bench, gate)
+}
+
+/// `alternative` (on `site`) as the `number`th share the gate made.
+fn shared(number: usize, alternative: &str) -> String {
+    let (site, path) = alternative
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'))
+        .unwrap();
+    format!("{}/{path}", ShareGate::base(number, site))
+}
+
+/// The gate's IDs in the bot's database, none of them to be ended.
+fn registered(numbers: &[usize]) -> Vec<(String, bool)> {
+    let id = |number: &usize| (ShareGate::id(*number), false);
+    numbers.iter().map(id).collect()
+}
+
+#[tokio::test]
+async fn in_a_named_closed_room_the_links_are_share_links() {
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench
+        .deliver(vec![said(ALICE, "$m", &format!("{REEL} {THREAD} {POST}"))])
+        .await;
+    // one share per site; labels and layout as ever
+    let sent = bench.sent().await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let (ig, rd) = (gate.newest("ig.example.org"), gate.newest("rd.example.org"));
+    let (reel, thread, post) = (
+        shared(ig, REEL_ALT),
+        shared(rd, THREAD_ALT),
+        shared(ig, POST_ALT),
+    );
+    assert_eq!(
+        sent[0].body(),
+        format!("Instagram 1 ↗ {reel}\nReddit ↗ {thread}\nInstagram 2 ↗ {post}")
+    );
+    assert_eq!(
+        sent[0].content["formatted_body"],
+        format!(
+            "<a href=\"{reel}\">Instagram 1 ↗</a> · <a href=\"{thread}\">Reddit ↗</a> · \
+             <a href=\"{post}\">Instagram 2 ↗</a>"
+        )
+    );
+    assert_eq!(gate.made().len(), 2);
+    assert_eq!(bench.state.store.share_rows(), registered(&[1, 2]));
+
+    // asked for: the same
+    bench
+        .deliver(vec![said(BOB, "$ask", &format!("!link {VIDEO}"))])
+        .await;
+    assert_eq!(
+        bench.sends().await[1..],
+        [message("", "$ask", &one(&shared(3, VIDEO_ALT), "YouTube"))]
+    );
+
+    // kept: the shares' IDs, nothing that opens anything
+    let bytes = bench.state.store.bytes();
+    let has = |text: &str| bytes.windows(text.len()).any(|w| w == text.as_bytes());
+    assert!(has(&ShareGate::id(1)));
+    for hidden in [&ShareGate::secret(1), GATE_TOKEN, "~share", "ig.example"] {
+        assert!(!has(hidden), "{hidden}");
+    }
+}
+
+#[tokio::test]
+async fn any_other_room_gets_the_plain_links() {
+    let without = |at: usize| {
+        let mut state = closed_state();
+        state.remove(at);
+        state
+    };
+    let with = |at: usize, content: Value| {
+        let mut state = closed_state();
+        state[at]["content"] = content;
+        state
+    };
+    for state in [
+        with(0, json!({"join_rule": "public"})),
+        without(1),
+        with(2, json!({"history_visibility": "world_readable"})),
+    ] {
+        let (bench, gate) = sharing_bot(&state).await;
+        bench.deliver(vec![said(ALICE, "$m", REEL)]).await;
+        assert_eq!(
+            bench.sends().await,
+            [message("", "$m", &one(REEL_ALT, "Instagram"))],
+            "{state:?}"
+        );
+        assert!(gate.made().is_empty());
+    }
+    // closed, and not named in [links.share]
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench
+        .deliver_in(
+            ASKED,
+            vec![from_in(ASKED, ALICE)
+                .text_msg(format!("!link {REEL}"))
+                .event_id(event_id!("$m"))
+                .into_raw_sync()],
+        )
+        .await;
+    assert_eq!(
+        bench.sends().await,
+        [message("", "$m", &one(REEL_ALT, "Instagram"))]
+    );
+    assert!(gate.made().is_empty() && bench.state.store.share_rows().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_share_the_answer_goes_out_all_the_same() {
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    for (at, status) in [404, 429, 503].into_iter().enumerate() {
+        gate.fails(Some(status));
+        let id = format!("$m{at}");
+        bench.deliver(vec![said(ALICE, &id, REEL)]).await;
+        assert_eq!(
+            bench.sends().await[at..],
+            [message("", &id, &one(REEL_ALT, "Instagram"))]
+        );
+    }
+    gate.fails(None);
+    // one site is not gated: its link stays plain, the other's is a share link
+    gate.does_not_know("ig.example.org");
+    bench
+        .deliver(vec![said(ALICE, "$m", &format!("{REEL} {THREAD}"))])
+        .await;
+    let sends = bench.sends().await;
+    let expected = format!("Instagram ↗ {REEL_ALT}\nReddit ↗ {}", shared(1, THREAD_ALT));
+    assert_eq!(sends[3..], [message("", "$m", &expected)]);
+}
+
+#[tokio::test]
+async fn shares_end_with_the_message_or_the_answer() {
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench
+        .deliver(vec![
+            said(ALICE, "$a", REEL),
+            said(ALICE, "$b", POST),
+            said(ALICE, "$c", THREAD),
+        ])
+        .await;
+    assert_eq!(bench.state.store.share_rows(), registered(&[1, 2, 3]));
+    // the answered message is deleted: the answer goes, its share ends
+    bench.deliver(vec![redaction(ALICE, "$r1", "$a")]).await;
+    assert_eq!(bench.sends().await[3..], [removal("$sent-1")]);
+    assert_eq!(gate.ended(), [1]);
+    // the answer is deleted by somebody, named in another room first
+    bench
+        .deliver_in(
+            OFF,
+            vec![from_in(OFF, BOB)
+                .redaction(event_id!("$sent-2"))
+                .event_id(event_id!("$r-elsewhere"))
+                .into_raw_sync()],
+        )
+        .await;
+    assert_eq!(gate.ended(), [1]);
+    bench.deliver(vec![redaction(BOB, "$r2", "$sent-2")]).await;
+    assert_eq!(gate.ended(), [1, 2]);
+    assert_eq!(bench.state.store.share_rows(), registered(&[3]));
+    // it stays deleted: an edit of the message makes no share and sends nothing
+    bench
+        .deliver(vec![edit(ALICE, "$e", "$b", &format!("{REEL} {THREAD}"))])
+        .await;
+    assert_eq!((gate.made().len(), bench.sends().await.len()), (3, 4));
+    // an edit without links takes the answer away
+    let bench = bench.restarted().await;
+    bench
+        .deliver(vec![edit(ALICE, "$e2", "$c", "doch nicht")])
+        .await;
+    assert_eq!(bench.sends().await[4..], [removal("$sent-3")]);
+    assert_eq!(gate.ended(), [1, 2, 3]);
+    assert!(bench.state.store.share_rows().is_empty());
+}
+
+#[tokio::test]
+async fn an_edit_replaces_the_shares_only_when_the_answer_changes() {
+    quick_retries();
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench.deliver(vec![said(ALICE, "$m", REEL)]).await;
+    // the same link in other words: nothing sent, nothing ended
+    bench
+        .deliver(vec![edit(ALICE, "$e1", "$m", &format!("Frosch! {REEL}"))])
+        .await;
+    assert_eq!((bench.sends().await.len(), gate.made().len()), (1, 1));
+    assert!(gate.ended().is_empty());
+    // another link, while the homeserver takes nothing: the answer still shows the first share
+    let away = mxbot_common::testing::Away::default();
+    wiremock::Mock::given(away.clone())
+        .and(wiremock::matchers::path_regex("/send/"))
+        .respond_with(mxbot_common::testing::matrix_error(503, "M_UNKNOWN"))
+        .with_priority(1)
+        .mount(bench.server.server().server())
+        .await;
+    away.set(true);
+    bench.deliver(vec![edit(ALICE, "$e2", "$m", POST)]).await;
+    assert_eq!(gate.made().len(), 2);
+    assert!(gate.ended().is_empty());
+    away.set(false);
+    let house = bench.state.bot.client.get_room(room(ROOM)).unwrap();
+    bench
+        .inbound
+        .hand_over_again(&house, event_id!("$e2"))
+        .await
+        .unwrap();
+    bench.inbound.settled().await;
+    // the edit is out, by the first try or the second: the shares of both stay
+    assert_eq!(
+        bench.sends().await.last().unwrap(),
+        &message(
+            "m.replace",
+            "$sent-1",
+            &one(&shared(3, POST_ALT), "Instagram")
+        )
+    );
+    assert_eq!(gate.ended(), [1]);
+    assert_eq!(bench.state.store.share_rows(), registered(&[2, 3]));
+    // the gate goes away: the next edit shows the plain link, the old shares end later
+    gate.fails(Some(503));
+    bench.deliver(vec![edit(ALICE, "$e3", "$m", THREAD)]).await;
+    assert_eq!(
+        bench.sends().await.last().unwrap(),
+        &message("m.replace", "$sent-1", &one(THREAD_ALT, "Reddit"))
+    );
+    assert_eq!(gate.ended(), [1]);
+    gate.fails(None);
+    assert_eq!(bench.state.shares.sweep().await.unwrap(), 0);
+    let mut ended = gate.ended();
+    ended.sort();
+    assert_eq!(ended, [1, 2, 3]);
+}
+
+#[tokio::test]
+async fn a_send_tried_again_keeps_the_shares_of_every_try() {
+    let (bench, gate) = sharing_bot(&closed_state()).await;
+    bench.deliver(vec![said(ALICE, "$m", REEL)]).await;
+    // as after a crash between the send and keeping it
+    bench.state.store.answers.forget("$m").await.unwrap();
+    let house = bench.state.bot.client.get_room(room(ROOM)).unwrap();
+    bench
+        .inbound
+        .hand_over_again(&house, event_id!("$m"))
+        .await
+        .unwrap();
+    bench.inbound.settled().await;
+    // the room shows the first try's link, and both are known
+    assert_eq!(bench.server.requests_to("/send/").await.len(), 2);
+    assert!(gate.ended().is_empty());
+    assert_eq!(bench.state.store.share_rows(), registered(&[1, 2]));
+    bench.deliver(vec![redaction(ALICE, "$r", "$m")]).await;
+    let mut ended = gate.ended();
+    ended.sort();
+    assert_eq!(ended, [1, 2]);
+    assert!(bench.state.store.share_rows().is_empty());
 }

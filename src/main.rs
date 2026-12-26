@@ -55,6 +55,10 @@ async fn main() -> Result<()> {
         }
     }
 
+    if links.share.is_some() {
+        info!("Share links configured ([links.share])");
+    }
+
     let store_path = mxbot_common::config::store_path_from_env();
     tokio::fs::create_dir_all(&store_path).await?;
     let store = Store::open(&store_path.join("link-bot.sqlite3"))
@@ -68,6 +72,7 @@ async fn main() -> Result<()> {
         .await?;
 
     let state = State::new(bot.clone(), links, store);
+    state.shares.keep_sweeping();
     inbound(&state).start().await?;
     bot.initial_sync().await;
     bot.run().await

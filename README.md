@@ -9,8 +9,8 @@ link-bot  ↳ Instagram via Our House ↗            (→ https://kittygram.exam
 ```
 
 The bot rewrites addresses and does nothing else. It fetches no page, opens no link, resolves
-no short link, makes no preview and has no account on any platform. Its only network peer is
-the Matrix homeserver.
+no short link, makes no preview and has no account on any platform. Its only network peers are
+the Matrix homeserver and, if configured, the operator's share gate.
 
 - Eleven platforms: Instagram, X/Twitter, YouTube, Reddit, TikTok, Imgur, Twitch, Bluesky,
   Threads, Pinterest, SoundCloud.
@@ -88,6 +88,7 @@ instagram = "automatic"                  # this one
 | `url` | `https://host[:port]`; `http://` for an instance inside a private network (logged as a warning). No path, query, fragment or credentials; not a platform's own host. |
 | `mode` | `automatic`: every message with such a link. `on_demand`: only on `!link`. `disabled`: prepared, off. |
 | `links.rooms."<room id>"` | `default` and/or a platform's name, each a mode. |
+| `links.share` | Optional: `url`, `token` and `rooms` of the share gate ("Share links"). |
 
 Which mode applies in a room: the room's setting for the platform, else the room's `default`,
 else the service's `mode`. A disabled service stays off under a room's `default`; only the
@@ -97,6 +98,31 @@ Everything is checked before the bot connects; a mistake is refused with its pla
 (`[links.services.instagram]: frontend = "redlib" is a frontend of reddit, not of instagram`). Changing a
 destination, a mode or a room is an edit of this file and a restart; nothing is compiled in.
 Answers already posted keep the address they were posted with.
+
+## Share links
+
+For frontends behind the operator's login. A share link opens one frontend site for a short
+session without that login; the operator's share gate makes it (`POST /v1/shares` with the
+site's host) and says how long it is valid.
+
+```toml
+[links.share]
+url = "http://share-gate:8080"
+token = "…"                              # the bot's token at the gate
+rooms = ["!friends:example.org"]         # whose answers may carry share links
+```
+
+- Only in the rooms named, and only while the room is closed: its join rule is `invite`, `knock`
+  or `restricted`, it is encrypted, and its history is not world-readable. The bot asks the
+  homeserver before every answer.
+- One share per site and answer. Labels, layout and everything else about the answer stay.
+- Everywhere else, and whenever the gate is away, refuses (its hourly limit) or does not know the
+  site, the answer has the plain address, as without `[links.share]`.
+- A share ends when the answer goes: the message or the answer is deleted, or an edit leaves no
+  link. An edit to other links brings new shares and ends the old ones once it is out; an edit
+  that changes no link changes nothing. What the gate does not end at once is tried again every
+  ten minutes. Otherwise a share runs out at the gate; the answer is not renewed.
+- Whoever gets a share link, forwarded for example, can open the site with it while it is valid.
 
 ## What is rewritten
 
@@ -265,9 +291,11 @@ none leaves the instance.
   bot never chooses one, has no list of them and no fallback.
 - The bot's answer is a message in the room like any other: the homeserver and the room's
   members see it, encrypted in an encrypted room.
-- The bot keeps, per answered message, two event IDs, the room, a time, one flag and a
+- The bot keeps, per answered message, two event IDs, the room, a time, two flags and a
   fingerprint (a number) of what the answer shows, for 30 days and at most 50 000 rows
-  (`store/link-bot.sqlite3`, `secure_delete`). No text, no link, no sender.
+  (`store/link-bot.sqlite3`, `secure_delete`). No text, no link, no sender. Of a share link it
+  keeps the gate's ID and the end time until then, never the link itself.
+- The share gate learns that the bot wants a share for a site, not which page or for whom.
 - The log names event IDs and rooms, never a message's text or a link. At the start it names
   each service's platform, frontend and instance.
 - No platform credentials exist in the bot. A frontend that uses an account (Nitter, Teapawt,
@@ -282,7 +310,8 @@ none leaves the instance.
 - Edits and deletions reach the answer for 24 hours after they were sent and while the answer's
   row is kept (30 days).
 - A failed send is tried again with the same transaction ID.
-- An answer a moderator deleted stays deleted; the bot does not notice and does not repost.
+- An answer a moderator deleted stays deleted: the bot ends its share links and changes nothing
+  when the message is edited.
 - In an encrypted room, events sent in the clear are ignored. A message that could not be
   decrypted at first is answered when its key arrives within ten minutes.
 - The bot relies on the homeserver to accept only authorised edits and redactions.
@@ -314,7 +343,7 @@ cargo fmt --check
 | `src/config.rs` | `[links]`, checked; which service answers in which room |
 | `src/answer.rs` | which alternatives a message gets, and the notice's text |
 | `src/handlers.rs` | messages, `!link`, edits, deletions |
-| `src/store.rs` | the ledger of answers |
+| `src/store.rs` | the ledger of answers, and of their shares (`mxbot_common::share`) |
 
 From a link to its address on a frontend is `mxbot_common::frontends` (shared with radar-bot):
 `recognise(url) → Content`, `route(content, frontend) → Route`, one file per platform, no I/O.

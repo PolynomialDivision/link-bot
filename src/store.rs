@@ -3,10 +3,13 @@
 //!
 //! One table in `link-bot.sqlite3` next to the Matrix store, held by `mxbot_common::ledger`
 //! (the fleet's source → derived register, with its stable transaction IDs). A row is two
-//! event IDs, the room, a time, one flag and a fingerprint of what the answer shows (a
+//! event IDs, the room, a time, two flags and a fingerprint of what the answer shows (a
 //! number: an edit that changes nothing is not sent). No text, no link, no sender. Rows go
 //! after [`KEEP`] or beyond [`MAX_ROWS`]: an older message's edit or deletion no longer
 //! reaches its answer.
+//!
+//! And the shares of answers with share links (`mxbot_common::share`'s tables, keyed by the
+//! answered message too): the share gate's IDs and when they end.
 
 use std::{path::Path, time::Duration};
 
@@ -16,8 +19,12 @@ use mxbot_common::{
         sqlite::{SqliteStore, Table},
         Ledger,
     },
-    matrix_sdk::ruma::EventId,
-    sqlite::{self, rusqlite},
+    matrix_sdk::ruma::{EventId, RoomId},
+    share::{self, Shares, Sharing},
+    sqlite::{
+        self,
+        rusqlite::{self, OptionalExtension},
+    },
 };
 
 /// How long an answer is remembered.
@@ -26,9 +33,10 @@ pub const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 pub const MAX_ROWS: usize = 50_000;
 
 /// The bot's migrations. Never edit one that has shipped: add the next.
-const MIGRATIONS: &sqlite::Migrations = &[(
-    1,
-    "CREATE TABLE answers (
+const MIGRATIONS: &sqlite::Migrations = &[
+    (
+        1,
+        "CREATE TABLE answers (
          source  TEXT PRIMARY KEY,
          room    TEXT NOT NULL,
          event   TEXT NOT NULL,
@@ -39,7 +47,14 @@ const MIGRATIONS: &sqlite::Migrations = &[(
          shows   INTEGER
      );
      CREATE INDEX answers_created ON answers (created);",
-)];
+    ),
+    (2, share::SCHEMA),
+    (
+        3,
+        "-- somebody deleted the answer: it stays deleted
+     ALTER TABLE answers ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;",
+    ),
+];
 
 const ANSWERS: Table = Table::new("answers", "source", "room", "event", "created")
     .keep(KEEP)
@@ -53,7 +68,8 @@ pub type Answers = Ledger<SqliteStore>;
 pub struct Shown {
     /// Someone asked for it (`!link`).
     pub asked: bool,
-    /// The fingerprint of what it shows ([`fingerprint`]); `None`: not known.
+    /// The fingerprint of what it shows ([`fingerprint`]); `None`: not known. Taken from the
+    /// plain addresses: the same with share links.
     pub shows: Option<i64>,
 }
 
@@ -95,6 +111,43 @@ impl Store {
         }
     }
 
+    /// The share links of the answers, over this database.
+    pub fn shares(&self, sharing: Option<Sharing>) -> Shares {
+        Shares::new(sharing, &self.db)
+    }
+
+    /// Somebody deleted `event` in `room`: if it is an answer, it is noted as gone. The message
+    /// it answered.
+    pub async fn deleted(&self, room: &RoomId, event: &EventId) -> Result<Option<String>> {
+        let (room, event) = (room.to_string(), event.to_string());
+        self.db
+            .run(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "UPDATE answers SET gone = 1 WHERE event = ?1 AND room = ?2
+                         RETURNING source",
+                        [event, room],
+                        |row| row.get(0),
+                    )
+                    .optional()?)
+            })
+            .await
+    }
+
+    /// Whether somebody deleted the answer to `source`.
+    pub async fn is_gone(&self, source: &EventId) -> Result<bool> {
+        let source = source.to_string();
+        self.db
+            .run(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM answers WHERE source = ?1 AND gone = 1)",
+                    [source],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+    }
+
     /// What is kept about the answer to `source`, if it has one.
     pub async fn shown(&self, source: &EventId) -> Result<Option<Shown>> {
         let source = source.to_string();
@@ -131,6 +184,33 @@ impl Store {
                 Ok(())
             })
             .await
+    }
+
+    /// The share gate's IDs kept, with whether they are still to be ended.
+    #[cfg(test)]
+    pub fn share_rows(&self) -> Vec<(String, bool)> {
+        self.db
+            .with(|conn| {
+                let rows = conn
+                    .prepare("SELECT id, ending FROM mxbot_shares ORDER BY id")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    /// The whole database as the bytes of its file.
+    #[cfg(test)]
+    pub fn bytes(&self) -> Vec<u8> {
+        let copy = std::env::temp_dir().join(format!("link-copy-{:p}", self));
+        let _ = std::fs::remove_file(&copy);
+        self.db
+            .with(|conn| Ok(conn.execute("VACUUM INTO ?1", [copy.to_str().unwrap()])?))
+            .unwrap();
+        let bytes = std::fs::read(&copy).unwrap();
+        std::fs::remove_file(&copy).unwrap();
+        bytes
     }
 
     #[cfg(test)]

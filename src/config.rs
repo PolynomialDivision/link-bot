@@ -11,6 +11,7 @@ use mxbot_common::{
     config::{MatrixConfig, SecurityConfig},
     frontends::{Frontend, Instance, Platform},
     matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId},
+    share::{ShareConfig, Sharing},
 };
 use serde::Deserialize;
 
@@ -53,6 +54,8 @@ pub struct LinksConfig {
     services: BTreeMap<Platform, ServiceConfig>,
     #[serde(default)]
     rooms: BTreeMap<String, RoomConfig>,
+    /// The operator's share gate, for frontends behind a login; none: plain addresses only.
+    share: Option<ShareConfig>,
 }
 
 fn default_max_links() -> usize {
@@ -88,6 +91,7 @@ pub struct Links {
     pub instance_name: Option<String>,
     services: BTreeMap<Platform, Service>,
     rooms: BTreeMap<OwnedRoomId, Room>,
+    pub share: Option<Sharing>,
 }
 
 /// A platform's frontend: the operator's instance of it, and when it answers.
@@ -169,6 +173,7 @@ impl LinksConfig {
             instance_name,
             services,
             rooms,
+            share: self.share.as_ref().map(ShareConfig::checked).transpose()?,
         })
     }
 }
@@ -269,12 +274,13 @@ mod tests {
         assert!(links
             .service(room("!quiet:example.org"), Platform::Instagram)
             .is_none());
+        assert!(links.share.is_some());
     }
 
     #[test]
     fn nothing_configured_means_nothing_answered() {
         let links = links("").unwrap();
-        assert!(!links.any_service());
+        assert!(!links.any_service() && links.share.is_none());
         for platform in Platform::ALL {
             assert!(links.service(room("!a:example.org"), platform).is_none());
         }
@@ -399,6 +405,9 @@ mod tests {
             ("[services.myspace]\nfrontend = \"redlib\"\nurl = \"https://a.example\"\nmode = \"automatic\"".to_owned(), "unknown variant"),
             ("[services.youtube]\nfrontend = \"piped\"\nurl = \"https://a.example\"".to_owned(), "missing field `mode`"),
             ("fallback = \"https://a.example\"".to_owned(), "unknown field"),
+            ("[share]\nurl = \"http://gate\"\ntoken = \"\"\nrooms = []".to_owned(), "[links.share] token"),
+            ("[share]\nurl = \"http://gate\"\nrooms = []".to_owned(), "missing field `token`"),
+            ("[share]\nurl = \"http://gate\"\ntoken = \"t\"\nrooms = [\"house\"]".to_owned(), "no room ID"),
         ] {
             let error = match links(&toml) {
                 Ok(_) => panic!("accepted: {toml}"),

@@ -6,6 +6,10 @@
 //! path holds the message first ([`Ledger::hold`]), so a message, its edits and a `!link`
 //! about it are handled one at a time, and each sets the answer to what the message asks for
 //! now: handled twice or out of order, the end is the same.
+//!
+//! In a room named in `[links.share]` the answer's links are share links where the operator's
+//! gate makes them ([`mxbot_common::share`], keyed by the answered message as well): registered
+//! before the answer goes out, ended when it is taken away, deleted or edited to other links.
 
 use std::{sync::Arc, time::Duration};
 
@@ -24,12 +28,13 @@ use mxbot_common::{
     },
     private::ASK_AGAIN,
     send::{self, SendKey},
+    share::Shares,
     Bot,
 };
 use tracing::{info, warn};
 
 use crate::{
-    answer::{self, alternatives, told, Text},
+    answer::{self, alternatives, told, Alternative, Text},
     config::Links,
     store::{Shown, Store},
 };
@@ -51,12 +56,14 @@ pub struct State {
     pub bot: Bot,
     pub links: Arc<Links>,
     pub store: Store,
+    pub shares: Shares,
 }
 
 impl State {
     pub fn new(bot: Bot, links: Links, store: Store) -> Self {
         Self {
             bot,
+            shares: store.shares(links.share.clone()),
             links: Arc::new(links),
             store,
         }
@@ -118,11 +125,6 @@ pub async fn on_message(state: State, event: Event, said: Said) -> Outcome {
         if state.answer_to(source, room).await?.is_some() {
             return Ok(());
         }
-        let message = related(
-            answer::message(&wanted, state.links.instance_name.as_deref()),
-            source,
-            said.thread_root(),
-        );
         let shown = Shown {
             asked: false,
             shows: Some(answer::fingerprint(
@@ -130,6 +132,10 @@ pub async fn on_message(state: State, event: Event, said: Said) -> Outcome {
                 state.links.instance_name.as_deref(),
             )),
         };
+        let message = state
+            .message(&event.room, source, &event.event_id, &wanted)
+            .await;
+        let message = related(message, source, said.thread_root());
         state
             .post(&event.room, source, &message, false, shown)
             .await
@@ -175,17 +181,27 @@ pub async fn on_edit(state: State, event: Event, edit: Edit) -> Outcome {
     state.outcome("edit", &event, done)
 }
 
-/// A deletion: the answer to a deleted message goes too. (That someone may delete it is the
-/// homeserver's to check: it hands on no redaction it did not apply.)
+/// A deletion: the answer to a deleted message goes too, and the share links of a deleted
+/// answer end. (That someone may delete it is the homeserver's to check: it hands on no
+/// redaction it did not apply.)
 pub async fn on_redaction(state: State, event: Event, redaction: Redaction) -> Outcome {
-    let Some(source) = redaction.target else {
+    let Some(deleted) = redaction.target else {
         return Outcome::Done;
     };
     let room = event.room.room_id();
-    let _hold = state.store.answers.hold(source.as_str()).await;
     let done = async {
-        match state.answer_to(&source, room).await? {
-            Some(answer) => state.withdraw(&event.room, &source, &answer).await,
+        {
+            let _hold = state.store.answers.hold(deleted.as_str()).await;
+            if let Some(answer) = state.answer_to(&deleted, room).await? {
+                return state.withdraw(&event.room, &deleted, &answer).await;
+            }
+        }
+        // not a message with an answer: an answer itself?
+        match state.store.deleted(room, &deleted).await? {
+            Some(source) => {
+                let _hold = state.store.answers.hold(&source).await;
+                state.shares.end(&source).await
+            }
             None => Ok(()),
         }
     };
@@ -256,6 +272,36 @@ impl State {
         self.store.answers.event(source.as_str(), "", room).await
     }
 
+    /// The notice that shows `alternatives` as the answer to `source` in `room`: with share links
+    /// where the room may have them, else with the plain addresses. `trigger`: the event the
+    /// answer is made or edited for (tried again, the shares of each try stay).
+    async fn message(
+        &self,
+        room: &Room,
+        source: &EventId,
+        trigger: &EventId,
+        alternatives: &[Alternative],
+    ) -> Message {
+        let plain: Vec<_> = alternatives.iter().map(|a| a.url.clone()).collect();
+        let shown: Vec<Alternative> = self
+            .shares
+            .addresses(
+                std::slice::from_ref(room),
+                source.as_str(),
+                trigger.as_str(),
+                &plain,
+            )
+            .await
+            .into_iter()
+            .zip(alternatives)
+            .map(|(url, alternative)| Alternative {
+                platform: alternative.platform,
+                url,
+            })
+            .collect();
+        answer::message(&shown, self.links.instance_name.as_deref())
+    }
+
     /// Set the answer to `source` to what the message asks for as it reads `now`: posted,
     /// edited, taken away or left. `asked`: someone asks for it now (`!link`); an answer
     /// someone asked for before stays one. `trigger`: the event this is done for (an edit, a
@@ -289,11 +335,8 @@ impl State {
         match answer {
             None if wants.is_empty() => Ok(Change::Nothing),
             None => {
-                let message = related(
-                    answer::message(&wants, self.links.instance_name.as_deref()),
-                    source,
-                    now.thread_root.as_ref(),
-                );
+                let message = self.message(room, source, &trigger.event_id, &wants).await;
+                let message = related(message, source, now.thread_root.as_ref());
                 // anew: an earlier answer may have been taken away (an edit without links)
                 self.post(room, source, &message, true, shown).await?;
                 Ok(Change::Posted)
@@ -302,6 +345,8 @@ impl State {
                 self.withdraw(room, source, &answer).await?;
                 Ok(Change::Withdrawn)
             }
+            // somebody deleted it: it stays so
+            Some(_) if self.store.is_gone(source).await? => Ok(Change::Nothing),
             // it shows that already (the usual edit: a typo, not the link)
             Some(_) if kept.shows == shown.shows => {
                 if kept.asked != asked {
@@ -312,9 +357,15 @@ impl State {
             Some(answer) => {
                 // one edit per event that asks for one, whatever it is tried
                 let key = SendKey::new("link-edit", &trigger.event_id).part(&answer);
-                let edit = answer::message(&wants, self.links.instance_name.as_deref())
+                let edit = self
+                    .message(room, source, &trigger.event_id, &wants)
+                    .await
                     .edit(&answer, Notify::Nobody);
                 send::post(room, &edit, &key).await?;
+                // what it showed before is not shown any more
+                self.shares
+                    .replaced(source.as_str(), trigger.event_id.as_str())
+                    .await?;
                 self.store.set_shown(source, shown).await?;
                 Ok(Change::Edited)
             }
@@ -347,10 +398,11 @@ impl State {
         self.store.set_shown(source, shown).await
     }
 
-    /// Take the `answer` to `source` away and forget it. Keyed by the answer, so each answer
-    /// is taken away by a request of its own.
+    /// Take the `answer` to `source` away, end its share links and forget it. Keyed by the
+    /// answer, so each answer is taken away by a request of its own.
     async fn withdraw(&self, room: &Room, source: &EventId, answer: &EventId) -> Result<()> {
         send::redact(room, answer, None, &SendKey::new("link-withdraw", answer)).await?;
+        self.shares.end(source.as_str()).await?;
         self.store.answers.forget(source.as_str()).await
     }
 
