@@ -70,6 +70,26 @@ frontend = "safetwitch"             # or "lurk" (live channels only)
 url = "https://safetwitch.example.org"
 mode = "disabled"
 
+[links.services.bluesky]
+frontend = "skylib"
+url = "https://skylib.example.org"
+mode = "on_demand"
+
+[links.services.threads]
+frontend = "shoelace"
+url = "https://shoelace.example.org"
+mode = "automatic"
+
+[links.services.pinterest]
+frontend = "pinless"
+url = "https://pinless.example.org"
+mode = "automatic"
+
+[links.services.soundcloud]
+frontend = "soundcloak"
+url = "https://soundcloak.example.org"
+mode = "on_demand"
+
 # Per room: `default` for every service there, a platform's name for that one. The room's
 # setting for a platform wins over the room's default, which wins over the service's mode.
 # A disabled service stays off under a room's default; only the room's own setting for that

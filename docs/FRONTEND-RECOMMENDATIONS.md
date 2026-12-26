@@ -27,6 +27,15 @@ played in a headless browser). What that changed:
 | Imgur | Rimgo works as described. |
 | Twitch | lurk plays live channels (no recordings, no clips) and needs no account; its page opens Twitch's chat from the browser unless the instance forbids it with a content policy. SafeTwitch stays archived. |
 
+On 2026-12-26 the same was done for four more platforms, none with an account:
+
+| Platform | Result |
+|---|---|
+| Bluesky | Skylib shows posts with their replies, profiles, pictures and videos (HLS). A feed's address there needs the author's `did:`; lists and starter packs have no page. |
+| Threads | Shoelace shows posts with their replies, and profiles (404 with a slash at the end); videos as still pictures only. |
+| Pinterest | pinless shows pins, boards, profiles and searches; `pin.it` is not resolved, and `/pin/ID/sent/…` is 404, so the bot cuts it to `/pin/ID`. |
+| SoundCloud | soundcloak plays tracks, shows profiles, and resolves `on.soundcloud.com` codes at `/on/CODE`. A private track gives an error page. Playlists: the route exists, none was opened. |
+
 Not checked for want of a real link: an IGTV link, a YouTube clip, a Reddit share link.
 
 ## Recommendation
@@ -40,6 +49,10 @@ Not checked for want of a real link: an IGTV link, a YouTube clip, a Reddit shar
 | TikTok | **Tokai** | Maintained; shows videos only. ProxiTok covers more and is unmaintained | `automatic` | self-host |
 | X/Twitter | **teapot** | Works without an account (guest tokens); an account adds replies and search. Nitter is archived, Teapawt needs accounts | `automatic` | self-host |
 | Twitch | **lurk**, live channels only | SafeTwitch is archived; lurk is days old but needs no account | `on_demand` | self-host |
+| Bluesky | **Skylib** | Maintained, no account | `on_demand` | self-host |
+| Threads | **Shoelace** | The only one, no account; no commit since 2024 | `automatic` | self-host |
+| Pinterest | **pinless** | Maintained, has pages for pins; Pinterest itself asks for a login | `automatic` | self-host |
+| SoundCloud | **soundcloak** | Maintained, resolves the app's short links | `on_demand` | self-host |
 
 Modes: `automatic` where the platform shows a login wall to readers without an account
 (Instagram, Reddit in the apps' browsers, TikTok, X); `on_demand` where the original opens
@@ -61,6 +74,10 @@ fine for most people and an automatic answer would mostly be noise (YouTube, Img
 | Rimgo | codeberg.org/rimgo/rimgo | 2026-11-30 | none (built-in client ID) | Images, direct files, albums, galleries, users. |
 | SafeTwitch | codeberg.org/SafeTwitch/safetwitch | 2025-09-30, **archived** | not established | Channels, VODs (no time position), clips. No maintained fork found. |
 | lurk | github.com/wgnrd/lurk | created 2026-12-18 | none | Live channels only. New, one author. |
+| Skylib | codeberg.org/bg443/skylib-backend | 2026-12-24 | none | Posts, profiles, search; no lists, no starter packs. |
+| Shoelace | git.sr.ht/~nixgoat/shoelace | 2024-10-26, **stale** | none | `/t/CODE`, `/@NAME`; no videos. |
+| pinless | github.com/bunk-im/pinless | 2026-12-12 | none | Pins, profiles, boards, pin search. |
+| soundcloak | git.maid.zone/stuff/soundcloak | 2026-12-15 | none | SoundCloud's own paths, `/on/CODE`. |
 
 ## X/Twitter and accounts
 
@@ -122,12 +139,8 @@ Not implemented. None blocks adding an adapter later (README, "Another platform"
 | Platform | Frontend | State | Why not now |
 |---|---|---|---|
 | Medium | Scribe | last commit 2026-05-08 | Articles live on many custom domains; recognising them needs a host list or the `-<hex id>` path heuristic, which is guesswork. |
-| Pinterest | Pinless (2026-12-12), Painterest, Binternet | active | Only Pinless has pin permalinks (`/pin/ID`); short `pin.it` links need resolution. Candidate for a later adapter. |
 | Tumblr | Priviblur | 2025-08-27 | Stale. |
-| Threads | Shoelace | 2024-10 | Stale. |
 | Facebook | — | — | No working frontend. |
 | LinkedIn | — | — | No frontend. |
-| Bluesky | — | — | Posts open without an account; no frontend with permalink parity. |
 | Quora | Quetre | — | Not examined in source. |
-| SoundCloud | Soundcloak | 2026-12-15 | Outside "social links" as asked; candidate. |
 | Bandcamp, Genius, IMDb, Stack Overflow, Fandom | Tent, Dumb, libremdb, AnonymousOverflow, BreezeWiki | varied | Outside the request. |

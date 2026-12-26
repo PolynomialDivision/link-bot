@@ -1,6 +1,7 @@
 # Implementation status
 
-Checkpoint of 2026-12-20. Update it when the state changes.
+Checkpoint of 2026-12-20; the platforms' table and the URL layer of 2026-12-26. Update it when
+the state changes.
 
 ## Phase
 
@@ -13,7 +14,7 @@ instance chosen. The next steps are the operator's (below).
 |---|---|
 | Independent review of the first design | done: `design/ARCHITECTURE-REVIEW.md` |
 | Frontend research in source | done: `FRONTEND-RECOMMENDATIONS.md` |
-| URL layer: 7 platforms, 11 frontends | done |
+| URL layer: 11 platforms, 16 frontends (`mxbot_common::frontends`) | done |
 | Extraction (plain text, Matrix HTML) | done |
 | Configuration: services, modes, rooms | done |
 | Matrix handling: answers, threads, edits, deletions, `!link` | done |
@@ -44,6 +45,10 @@ mxbot-common: unchanged. `Cargo.lock` pins its published commit `c9d2cf8`.
 | TikTok | ProxiTok, Tokai | yes | Tokai, 2026-12-20 | no |
 | Imgur | Rimgo | yes | Rimgo, 2026-12-20 | no |
 | Twitch | SafeTwitch, lurk | yes | lurk, 2026-12-20 | no |
+| Bluesky | Skylib | yes | Skylib, 2026-12-26 | no |
+| Threads | Shoelace | yes | Shoelace, 2026-12-26 | no |
+| Pinterest | pinless | yes | pinless, 2026-12-26 | no |
+| SoundCloud | soundcloak | yes | soundcloak, 2026-12-26 | no |
 
 "Tested" means: the address the bot writes equals the route read in the frontend's source.
 "Checked live": a locally run instance of that frontend showed real content at the addresses

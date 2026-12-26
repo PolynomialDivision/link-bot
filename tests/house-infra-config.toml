@@ -52,6 +52,11 @@ ignore_users = [
 ]
 max_links = 5
 
+[links.services.bluesky]
+frontend = "skylib"
+url = "https://skylib.frontends.example"
+mode = "on_demand"
+
 [links.services.imgur]
 frontend = "rimgo"
 url = "https://rimgo.frontends.example"
@@ -62,9 +67,24 @@ frontend = "kittygram"
 url = "https://kittygram.frontends.example"
 mode = "automatic"
 
+[links.services.pinterest]
+frontend = "pinless"
+url = "https://pinless.frontends.example"
+mode = "automatic"
+
 [links.services.reddit]
 frontend = "redlib"
 url = "https://redlib.frontends.example"
+mode = "automatic"
+
+[links.services.soundcloud]
+frontend = "soundcloak"
+url = "https://soundcloak.frontends.example"
+mode = "on_demand"
+
+[links.services.threads]
+frontend = "shoelace"
+url = "https://shoelace.frontends.example"
 mode = "automatic"
 
 [links.services.tiktok]

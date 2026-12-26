@@ -12,9 +12,10 @@ The bot rewrites addresses and does nothing else. It fetches no page, opens no l
 no short link, makes no preview and has no account on any platform. Its only network peer is
 the Matrix homeserver.
 
-- Seven platforms: Instagram, X/Twitter, YouTube, Reddit, TikTok, Imgur, Twitch.
-- Twelve frontends: Kittygram; Nitter, Teapawt, teapot; Invidious, Piped; Redlib; ProxiTok,
-  Tokai; Rimgo; SafeTwitch, lurk.
+- Eleven platforms: Instagram, X/Twitter, YouTube, Reddit, TikTok, Imgur, Twitch, Bluesky,
+  Threads, Pinterest, SoundCloud.
+- Sixteen frontends: Kittygram; Nitter, Teapawt, teapot; Invidious, Piped; Redlib; ProxiTok,
+  Tokai; Rimgo; SafeTwitch, lurk; Skylib; Shoelace; pinless; soundcloak.
 - Per platform one service: frontend, instance, mode (`automatic`, `on_demand`, `disabled`),
   with overrides per room. Nothing has a destination by default.
 - One quiet notice per message; it follows the message's edits and goes when the message is
@@ -82,8 +83,8 @@ instagram = "automatic"                  # this one
 
 | Key | Meaning |
 |---|---|
-| `links.services.<platform>` | `instagram`, `twitter`, `youtube`, `reddit`, `tiktok`, `imgur`, `twitch`. A platform without a table is not answered. |
-| `frontend` | `kittygram` · `nitter`, `teapawt`, `teapot` · `invidious`, `piped` · `redlib` · `proxitok`, `tokai` · `rimgo` · `safetwitch`, `lurk`. Must be one for the platform. |
+| `links.services.<platform>` | `instagram`, `twitter`, `youtube`, `reddit`, `tiktok`, `imgur`, `twitch`, `bluesky`, `threads`, `pinterest`, `soundcloud`. A platform without a table is not answered. |
+| `frontend` | `kittygram` · `nitter`, `teapawt`, `teapot` · `invidious`, `piped` · `redlib` · `proxitok`, `tokai` · `rimgo` · `safetwitch`, `lurk` · `skylib` · `shoelace` · `pinless` · `soundcloak`. Must be one for the platform. |
 | `url` | `https://host[:port]`; `http://` for an instance inside a private network (logged as a warning). No path, query, fragment or credentials; not a platform's own host. |
 | `mode` | `automatic`: every message with such a link. `on_demand`: only on `!link`. `disabled`: prepared, off. |
 | `links.rooms."<room id>"` | `default` and/or a platform's name, each a mode. |
@@ -102,7 +103,9 @@ Answers already posted keep the address they were posted with.
 "Local" below: the address is rewritten from its own text. The bot never asks a server what a
 link means. Short and share links are handed on only to a frontend that resolves them itself.
 Everything not listed is left unanswered. Tracking parameters (`igsh`, `si`, `utm_*`, `s`, `t`
-on X, `share_id`, …) are dropped because only what the bot understood is written.
+on X, `share_id`, …) are dropped because only what the bot understood is written. Only a
+search's words (Bluesky, Pinterest) are free text: at most 100 letters, digits, spaces and a
+little punctuation, encoded into the query.
 
 ### Instagram → Kittygram
 
@@ -200,6 +203,53 @@ Hosts: `imgur.com`, `www.`, `m.`, `i.imgur.com`. Not supported: `/r/SUB/ID`, sea
 Hosts: `twitch.tv`, `www.`, `m.`, `clips.twitch.tv`. Not supported: directory, search,
 settings, embeds.
 
+### Bluesky → Skylib
+
+| Link | Becomes |
+|---|---|
+| `/profile/NAME/post/ID` | the same |
+| `/profile/NAME` | the same |
+| `/search?q=…` | the same |
+
+`NAME` is a handle or a `did:plc:` / `did:web:`. Host: `bsky.app`, `www.`. Not supported: feeds
+(Skylib wants the author's `did:`, the link has a handle), lists, starter packs, followers, likes.
+
+### Threads → Shoelace
+
+| Link | Becomes |
+|---|---|
+| `/@NAME/post/CODE`, `/t/CODE` | `/t/CODE` |
+| `/@NAME` | `/@NAME` |
+
+Hosts: `threads.net`, `threads.com`, each with `www.`. Not supported: replies, search, tags.
+
+### Pinterest → pinless
+
+| Link | Becomes |
+|---|---|
+| `/pin/ID`, `/pin/ID/sent/…` (the app's), `/pin/some-title--ID` | `/pin/ID` |
+| `/NAME`, `/NAME/_saved`, `/NAME/_created` | the same, with pinless' slash at the end |
+| `/NAME/BOARD` | `/NAME/BOARD` |
+| `/search/pins/?q=…` | the same |
+
+Hosts: `pinterest.com`, `www.` and the country subdomains (`de.pinterest.com`), the country
+domains (`pinterest.de`, `pinterest.co.uk` …). Not supported: `pin.it` (only Pinterest can say
+which pin it means, and pinless does not ask), a board's sections, ideas, topics.
+
+### SoundCloud → soundcloak
+
+| Link | Becomes |
+|---|---|
+| `/NAME/TRACK` | the same |
+| `/NAME`, `/NAME/tracks` | `/NAME` |
+| `/NAME/sets`, `albums`, `reposts`, `likes`, `popular-tracks`, `followers`, `following` | the same |
+| `/NAME/sets/LIST` | the same |
+| `on.soundcloud.com/CODE` | `/on/CODE` — soundcloak resolves it |
+
+Hosts: `soundcloud.com`, `www.`, `m.`, `on.soundcloud.com`. Not supported: private tracks and
+playlists (`…/s-…`: soundcloak shows none, and the secret stays where it was posted), search,
+tags, charts, `/TRACK/recommended`, embeds (`w.soundcloud.com`). The position (`#t=`) is lost.
+
 ### What every link must pass
 
 `http` or `https`, the platform's exact host (no lookalike, no trailing dot, no port, no
@@ -284,8 +334,8 @@ example configuration: extraction and Matrix handling work on `Platform` and `Fr
 
 ## Limits
 
-- No frontend was called while this was written: the routes are read from the frontends'
-  source (2026-12-20), not checked against running instances.
+- The routes are read from the frontends' sources; which of them were checked against running
+  instances is in [docs/FRONTEND-RECOMMENDATIONS.md](docs/FRONTEND-RECOMMENDATIONS.md).
 - German texts only.
 - One frontend per platform; no choice per room and no second instance to fall back on.
 - No short-link resolution in the bot, by design (see "What is rewritten").
