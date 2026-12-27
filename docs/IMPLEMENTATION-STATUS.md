@@ -20,6 +20,7 @@ instance chosen. The next steps are the operator's (below).
 | Matrix handling: answers, threads, edits, deletions, `!link` | done |
 | Store: ledger of answers (SQLite) | done |
 | Share links (`[links.share]`, `mxbot_common::share`), 2026-12-26 | done, tested against a mocked gate; not run against the real one |
+| Private chats (`[links.private]`, a share of one page), 2026-12-27 | done, tested against the mock homeserver and a mocked gate; the gate and the frontends' rules in a browser (operator's repository); no live client yet |
 | Image (`Dockerfile`), example configuration | written; image **not built** (no Docker daemon on the build machine that day) |
 | Fleet configuration (operator's repository) | prepared and switched off, on a branch |
 | Live checks (homeserver, clients, frontends) | **not done** |

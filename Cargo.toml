@@ -9,6 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+# The day a link expires; already in the tree through mxbot-common.
+chrono = { version = "0.4", default-features = false }
 # `frontends`: from a link to a platform to the same content on a frontend. `share`: links that
 # open a frontend behind the operator's login.
 mxbot-common = { git = "https://github.com/PolynomialDivision/mxbot-common", features = ["frontends", "share"] }

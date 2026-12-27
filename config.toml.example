@@ -13,6 +13,9 @@ device_id = "YOUR_DEVICE_ID"
 admin_users = ["@you:example.org"]
 allowed_inviters = ["@you:example.org"]
 allowed_rooms = "all"
+# Rooms (or spaces) whose members may open a private chat with the bot, and get links there
+# ([links.private]). The bot must be a member too.
+# dm_rooms = ["!our-space:example.org"]
 
 [links]
 # Senders that are never answered: other bots, a bridge's users.
@@ -32,6 +35,12 @@ max_links = 5
 # url = "http://share-gate:8080"
 # token = "THE_BOTS_TOKEN_AT_THE_GATE"
 # rooms = ["!friends:example.org"]
+
+# Optional: in a private chat with a member of [security] dm_rooms a link gets two messages to
+# forward: the page behind the login, and, with [links.share], a link that opens this one page
+# without an account until it expires.
+# [links.private]
+# public_links_per_hour = 20             # for one person; at least max_links
 
 # One service per platform. Without a service a platform's links are not answered: the bot has
 # no default destination and never picks an instance itself.

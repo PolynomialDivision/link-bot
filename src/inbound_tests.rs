@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 
 use crate::{config::LinksConfig, handlers::State, inbound, store::Store};
 
+mod private;
+
 const ROOM: &str = "!house:example.org";
 const OFF: &str = "!off:example.org";
 const ASKED: &str = "!asked:example.org";
@@ -162,13 +164,20 @@ async fn link_bot() -> Bench {
 
 /// The bot with `more` in its `[links]`.
 async fn link_bot_with(more: &str) -> Bench {
+    link_bot_as(
+        "admin_users = [\"@admin:example.org\"]\nallowed_rooms = \"all\"",
+        "",
+        more,
+    )
+    .await
+}
+
+/// The bot with `rooms` in its `[security]`; in its `[links]` `keys`, and `more` tables.
+async fn link_bot_as(rooms: &str, keys: &str, more: &str) -> Bench {
     let server = Homeserver::new().await;
     let store_dir = std::env::temp_dir().join(format!("link-inbound-{}", TransactionId::new()));
     let bot = server
-        .start_bot(
-            &store_dir,
-            &security("admin_users = [\"@admin:example.org\"]\nallowed_rooms = \"all\""),
-        )
+        .start_bot(&store_dir, &security(rooms))
         .await
         .unwrap();
     for id in [ROOM, OFF, ASKED] {
@@ -184,7 +193,13 @@ async fn link_bot_with(more: &str) -> Bench {
         .respond_with(edits.clone())
         .mount(server.server().server())
         .await;
-    let links = toml::from_str::<LinksConfig>(&format!("{LINKS}\n{more}"))
+    // no direct chat the bot knows of (Homeserver::direct makes one)
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path_regex("/account_data/m.direct$"))
+        .respond_with(mxbot_common::testing::matrix_error(404, "M_NOT_FOUND"))
+        .mount(server.server().server())
+        .await;
+    let links = toml::from_str::<LinksConfig>(&format!("{keys}\n{LINKS}\n{more}"))
         .unwrap()
         .checked()
         .unwrap();

@@ -20,6 +20,8 @@ the Matrix homeserver and, if configured, the operator's share gate.
   with overrides per room. Nothing has a destination by default.
 - One quiet notice per message; it follows the message's edits and goes when the message is
   deleted.
+- Optional: in a private chat, two messages made to be forwarded, one of them a link that opens
+  without an account for some days ("Private chats").
 
 Which frontend to choose, and what each needs to run:
 [docs/FRONTEND-RECOMMENDATIONS.md](docs/FRONTEND-RECOMMENDATIONS.md). Where this differs from
@@ -60,6 +62,66 @@ text (a reply's fallback, `>` lines, `<blockquote>`), code, spoilers, links that
 at the configured instance, and anything sent more than ten minutes before the bot saw it (it
 reads no history).
 
+## Private chats
+
+With `[links.private]`, someone of the operator's rooms sends the bot a link in their private chat
+with it. No command, no prefix. Two messages come back:
+
+```
+🔒 Instagram via Our House ↗
+Requires an Our House account
+
+🌍 Instagram via Our House ↗
+No account required · Expires in 7 days (3 Jan)
+```
+
+Each is there to be forwarded with the client's own "forward", or copied. So each is an ordinary
+text message (a forwarded notice would stay a notice, and many clients do not notify about one),
+replies to nothing (a forwarded reply can bring along what it answers) and never repeats the
+original link. The first line is the link, all of it. The plain text has the address on a line of
+its own.
+
+- Several links in one message: still two messages, a line per link, numbered as in rooms.
+- Every service that is not `disabled` answers, `on_demand` ones too.
+- A link to a page of one of the operator's own frontends counts as well.
+- Where no public link can be made (the gate is away, or knows no single pages of that site), the
+  🔒 message is there and the other says so.
+- An edit changes both in place. Deleting the message takes both away and ends the public link;
+  deleting the 🌍 message ends it too. `!link` as a reply to the message tries again.
+- A message without a link gets one line about what the bot is for, at most once an hour.
+
+**Who may.** The members of `[security] dm_rooms`: rooms, or a space, by their ID. They may invite
+the bot, and the bot asks the homeserver again for every link:
+
+- Only a current member (`join`) counts. Invited, left, a member of a room inside the space, on the
+  same server, in some room with the bot, an admin of the bot: none of these is enough.
+- The bot must be in the room or space itself. One it is not in vouches for nobody.
+- An unanswered question is no "yes": no link, and the message is looked at again some minutes later.
+- Someone who left gets no new link, and one line that says why. Links they made run out, and go when
+  they delete their message.
+
+**What is a private chat.** The bot's own direct chat with that person (its `m.direct`, set when it
+accepts their direct invitation), the two of them and nobody invited, invite-only, encrypted. A
+group that happens to have two members is none. As soon as somebody else is invited it is a room
+like any other, with the one notice of a room.
+
+**What the public link opens.** One page: the address it was made for, what is beneath its path, and
+what the page loads (the gate's rules for that site). Any other page of the frontend asks for the
+login. Whoever has the link can open it until it expires. A link preview fetched by a homeserver
+or an app opens the page like a visitor and uses nothing up; forwarded into a room that is not
+encrypted, the link is readable for that room's servers.
+
+```toml
+[security]
+dm_rooms = ["!our-space:example.org"]    # whose members may
+
+[links.private]
+public_links_per_hour = 20               # for one person; at least max_links
+```
+
+The public links need `[links.share]` (its `rooms` may be empty); without it only the 🔒 message
+comes.
+
 ## Configuration
 
 `config.toml` (see [config.toml.example](config.toml.example)); `[matrix]` and `[security]` are
@@ -89,6 +151,7 @@ instagram = "automatic"                  # this one
 | `mode` | `automatic`: every message with such a link. `on_demand`: only on `!link`. `disabled`: prepared, off. |
 | `links.rooms."<room id>"` | `default` and/or a platform's name, each a mode. |
 | `links.share` | Optional: `url`, `token` and `rooms` of the share gate ("Share links"). |
+| `links.private` | Optional: links to forward, in private chats ("Private chats"). Needs `[security] dm_rooms`. `public_links_per_hour`: for one person, 20. |
 
 Which mode applies in a room: the room's setting for the platform, else the room's `default`,
 else the service's `mode`. A disabled service stays off under a room's `default`; only the
@@ -295,7 +358,11 @@ none leaves the instance.
   fingerprint (a number) of what the answer shows, for 30 days and at most 50 000 rows
   (`store/link-bot.sqlite3`, `secure_delete`). No text, no link, no sender. Of a share link it
   keeps the gate's ID and the end time until then, never the link itself.
-- The share gate learns that the bot wants a share for a site, not which page or for whom.
+- The share gate learns that the bot wants a share for a site, not which page or for whom. For a
+  public link of a private chat it learns the page (it lets nothing else through) and keeps it
+  until the link ends; never for whom.
+- A private chat's messages are two rows of the same kind. How many public links a person made
+  within the last hour is in memory only.
 - The log names event IDs and rooms, never a message's text or a link. At the start it names
   each service's platform, frontend and instance.
 - No platform credentials exist in the bot. A frontend that uses an account (Nitter, Teapawt,
@@ -343,6 +410,7 @@ cargo fmt --check
 | `src/config.rs` | `[links]`, checked; which service answers in which room |
 | `src/answer.rs` | which alternatives a message gets, and the notice's text |
 | `src/handlers.rs` | messages, `!link`, edits, deletions |
+| `src/private.rs` | private chats: who may, the two messages, the limit |
 | `src/store.rs` | the ledger of answers, and of their shares (`mxbot_common::share`) |
 
 From a link to its address on a frontend is `mxbot_common::frontends` (shared with radar-bot):

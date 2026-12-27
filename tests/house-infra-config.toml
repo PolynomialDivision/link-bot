@@ -9,7 +9,7 @@ device_id = "HOUSEINFRALINKBOT"
 admin_users = ["@admin:example.org"]
 allowed_inviters = ["@admin:example.org"]
 allowed_rooms = "all"
-dm_rooms = []
+dm_rooms = ["!members:example.org"]
 encryption_strategy = "identity_based"
 # verified: a person's identity as verified with the bot (!admin verify); a new identity stops
 # everything until they verify again. cross_signed: every device they signed with their
@@ -114,7 +114,16 @@ default = "disabled"
 default = "on_demand"
 instagram = "automatic"
 
-# Share links: in these rooms the bot's links open without the house login
+[links.rooms."!members:example.org"]
+default = "disabled"
+
+# In a private chat with a member of [security] dm_rooms: two messages to forward, the page behind the
+# house login and a link that opens this one page without an account
+[links.private]
+public_links_per_hour = 20
+
+# Share links: in these rooms the bot's links open without the house login (link-bot's private
+# chats, [links.private], are not among them)
 [links.share]
 url = "http://share-gate:8080"
 token = "EXAMPLE_TOKEN"

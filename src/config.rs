@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 use anyhow::{ensure, Context, Result};
 use mxbot_common::{
     config::{MatrixConfig, SecurityConfig},
-    frontends::{Frontend, Instance, Platform},
+    frontends::{Frontend, Instance, Platform, Url},
     matrix_sdk::ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId},
     share::{ShareConfig, Sharing},
 };
@@ -56,10 +56,26 @@ pub struct LinksConfig {
     rooms: BTreeMap<String, RoomConfig>,
     /// The operator's share gate, for frontends behind a login; none: plain addresses only.
     share: Option<ShareConfig>,
+    /// Links to share further, in private chats with members ([`crate::private`]); none: a private
+    /// chat is answered like any room.
+    private: Option<PrivateConfig>,
 }
 
 fn default_max_links() -> usize {
     5
+}
+
+/// `[links.private]`. Who may: the members of `[security] dm_rooms`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrivateConfig {
+    /// Links that open without an account, for one person within an hour at most.
+    #[serde(default = "default_public_links")]
+    pub public_links_per_hour: usize,
+}
+
+fn default_public_links() -> usize {
+    20
 }
 
 /// `[links] instance_name` at most.
@@ -92,6 +108,7 @@ pub struct Links {
     services: BTreeMap<Platform, Service>,
     rooms: BTreeMap<OwnedRoomId, Room>,
     pub share: Option<Sharing>,
+    pub private: Option<PrivateConfig>,
 }
 
 /// A platform's frontend: the operator's instance of it, and when it answers.
@@ -108,6 +125,15 @@ struct Room {
 }
 
 impl LinksConfig {
+    /// [`Self::checked`], with what it needs of `[security]`.
+    pub fn checked_with(self, security: &SecurityConfig) -> Result<Links> {
+        ensure!(
+            self.private.is_none() || !security.dm_rooms.is_empty(),
+            "[links.private] needs [security] dm_rooms: the rooms whose members may use it"
+        );
+        self.checked()
+    }
+
     /// The configuration checked; an error names what is wrong and where.
     pub fn checked(self) -> Result<Links> {
         ensure!(
@@ -124,6 +150,13 @@ impl LinksConfig {
             ensure!(
                 name.chars().count() <= MAX_INSTANCE_NAME && !name.chars().any(char::is_control),
                 "[links] instance_name must be one line of at most {MAX_INSTANCE_NAME} characters"
+            );
+        }
+        if let Some(private) = &self.private {
+            ensure!(
+                private.public_links_per_hour >= self.max_links,
+                "[links.private] public_links_per_hour must be at least max_links ({})",
+                self.max_links
             );
         }
         let ignore_users = self
@@ -174,6 +207,7 @@ impl LinksConfig {
             services,
             rooms,
             share: self.share.as_ref().map(ShareConfig::checked).transpose()?,
+            private: self.private,
         })
     }
 }
@@ -192,6 +226,21 @@ impl Links {
             .filter(|_| service.mode != Mode::Disabled);
         let mode = own.or(default).unwrap_or(service.mode);
         (mode != Mode::Disabled).then_some((service, mode))
+    }
+
+    /// The platform whose frontend, the operator's own instance, `url` is a page of. Not its start
+    /// page, and no share link: that opens by itself.
+    pub fn own_page(&self, url: &Url) -> Option<Platform> {
+        let page = url.path().len() > 1 && !url.path().starts_with("/~share/");
+        self.services()
+            .find(|(_, service)| page && service.instance.base.origin() == url.origin())
+            .map(|(platform, _)| platform)
+    }
+
+    /// Whether `host` is one of the operator's frontends.
+    pub fn is_own_host(&self, host: &str) -> bool {
+        self.services()
+            .any(|(_, service)| service.instance.base.host_str() == Some(host))
     }
 
     /// Whether any service answers anywhere; without one the bot has nothing to do.
@@ -236,7 +285,48 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
         let config: Config = mxbot_common::config::load_toml(&path).expect("the file is read");
         config.security.validate().expect("its [security] is valid");
-        config.links.checked().expect("its [links] are valid")
+        config
+            .links
+            .checked_with(&config.security)
+            .expect("its [links] are valid")
+    }
+
+    #[test]
+    fn private_links_need_rooms_whose_members_may() {
+        let config = |rooms: &str, private: &str| {
+            let config: Config = toml::from_str(&format!(
+                "[matrix]\nhomeserver = \"https://example.org\"\nuser_id = \"@bot:example.org\"\n\
+                 device_id = \"BOT\"\n\
+                 [security]\n{rooms}\n[links.private]\n{private}"
+            ))
+            .unwrap();
+            config.links.checked_with(&config.security)
+        };
+        let rooms = "dm_rooms = [\"!house:example.org\"]";
+        let links = config(rooms, "").unwrap();
+        assert_eq!(links.private.unwrap().public_links_per_hour, 20);
+        assert!(config("", "").is_err());
+        assert!(config(rooms, "public_links_per_hour = 4").is_err());
+        assert!(super::tests::links("[private]\nwhatever = 1").is_err());
+    }
+
+    #[test]
+    fn an_own_page_is_told_by_its_origin() {
+        let links = links(SERVICES).unwrap();
+        let own = |url: &str| links.own_page(&Url::parse(url).unwrap());
+        assert_eq!(
+            own("https://ig.example.org/p/a?x=1"),
+            Some(Platform::Instagram)
+        );
+        for other in [
+            "https://ig.example.org/",
+            "https://ig.example.org/~share/abc/p/a",
+            "http://ig.example.org/p/a",
+            "https://ig.example.org:8443/p/a",
+            "https://example.org/p/a",
+        ] {
+            assert_eq!(own(other), None, "{other}");
+        }
     }
 
     #[test]
@@ -275,6 +365,7 @@ mod tests {
             .service(room("!quiet:example.org"), Platform::Instagram)
             .is_none());
         assert!(links.share.is_some());
+        assert_eq!(links.private.unwrap().public_links_per_hour, 20);
     }
 
     #[test]

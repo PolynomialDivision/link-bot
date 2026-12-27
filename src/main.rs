@@ -7,6 +7,7 @@ mod extract;
 mod handlers;
 #[cfg(test)]
 mod inbound_tests;
+mod private;
 mod store;
 
 use std::time::Duration;
@@ -36,7 +37,7 @@ async fn main() -> Result<()> {
     let config: Config =
         mxbot_common::config::load_toml(&mxbot_common::config::config_path_from_args())?;
     // checked before anything connects anywhere
-    let links = config.links.checked()?;
+    let links = config.links.checked_with(&config.security)?;
     if !links.any_service() {
         warn!("No [links.services.*] configured: the bot answers no link");
     }
@@ -57,6 +58,15 @@ async fn main() -> Result<()> {
 
     if links.share.is_some() {
         info!("Share links configured ([links.share])");
+    }
+    if let Some(private) = &links.private {
+        info!(
+            public_links_per_hour = private.public_links_per_hour,
+            "Links to share further in private chats ([links.private])"
+        );
+        if links.share.is_none() {
+            warn!("[links.private] without [links.share]: only links that need an account");
+        }
     }
 
     let store_path = mxbot_common::config::store_path_from_env();

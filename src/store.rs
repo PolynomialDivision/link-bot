@@ -8,6 +8,9 @@
 //! after [`KEEP`] or beyond [`MAX_ROWS`]: an older message's edit or deletion no longer
 //! reaches its answer.
 //!
+//! A message in a private chat has two answers (`crate::private`), the second one in a row of its
+//! own: `<event ID>#public`.
+//!
 //! And the shares of answers with share links (`mxbot_common::share`'s tables, keyed by the
 //! answered message too): the share gate's IDs and when they end.
 
@@ -135,7 +138,7 @@ impl Store {
     }
 
     /// Whether somebody deleted the answer to `source`.
-    pub async fn is_gone(&self, source: &EventId) -> Result<bool> {
+    pub async fn is_gone(&self, source: &str) -> Result<bool> {
         let source = source.to_string();
         self.db
             .run(move |conn| {
@@ -149,7 +152,7 @@ impl Store {
     }
 
     /// What is kept about the answer to `source`, if it has one.
-    pub async fn shown(&self, source: &EventId) -> Result<Option<Shown>> {
+    pub async fn shown(&self, source: &str) -> Result<Option<Shown>> {
         let source = source.to_string();
         self.db
             .run(move |conn| {
@@ -173,7 +176,7 @@ impl Store {
     }
 
     /// The answer to `source` shows `shown` now.
-    pub async fn set_shown(&self, source: &EventId, shown: Shown) -> Result<()> {
+    pub async fn set_shown(&self, source: &str, shown: Shown) -> Result<()> {
         let source = source.to_string();
         self.db
             .run(move |conn| {

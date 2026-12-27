@@ -10,6 +10,9 @@
 //! In a room named in `[links.share]` the answer's links are share links where the operator's
 //! gate makes them ([`mxbot_common::share`], keyed by the answered message as well): registered
 //! before the answer goes out, ended when it is taken away, deleted or edited to other links.
+//!
+//! A private chat with a member is another matter ([`crate::private`]): every path here asks first
+//! which of the two it is in.
 
 use std::{sync::Arc, time::Duration};
 
@@ -34,8 +37,9 @@ use mxbot_common::{
 use tracing::{info, warn};
 
 use crate::{
-    answer::{self, alternatives, told, Alternative, Text},
+    answer::{self, alternatives, told, Alternative, Seek, Text},
     config::Links,
+    private::{message_of, Chat, Lately},
     store::{Shown, Store},
 };
 
@@ -57,6 +61,7 @@ pub struct State {
     pub links: Arc<Links>,
     pub store: Store,
     pub shares: Shares,
+    pub lately: Lately,
 }
 
 impl State {
@@ -66,6 +71,7 @@ impl State {
             shares: store.shares(links.share.clone()),
             links: Arc::new(links),
             store,
+            lately: Lately::default(),
         }
     }
 }
@@ -114,11 +120,32 @@ pub async fn on_message(state: State, event: Event, said: Said) -> Outcome {
     let Some(text) = text else {
         return Outcome::Done;
     };
-    let wanted = alternatives(&state.links, room, &text, false);
+    let source = &event.event_id;
+    let sought = state.sought(&event.room, &text);
+    if sought.is_empty() {
+        return state.help(&event, &said, &text).await;
+    }
+    match state.chat(&event).await {
+        Chat::Room => {}
+        Chat::Member => {
+            let _hold = state.store.answers.hold(source.as_str()).await;
+            let done = async {
+                // a `!link` about it, or an edit that came first
+                if state.is_served(source, &event.room).await? {
+                    return Ok(());
+                }
+                let served = state.serve(&event, source, said.thread_root(), &sought);
+                served.await.map(|_| ())
+            };
+            return state.outcome("answer", &event, done.await);
+        }
+        Chat::Stranger => return state.decline(&event, &said).await,
+        Chat::Unknown => return Outcome::RetryIn(ASK_AGAIN),
+    }
+    let wanted = alternatives(&state.links, room, &text, Seek::Automatic);
     if wanted.is_empty() {
         return Outcome::Done;
     }
-    let source = &event.event_id;
     let _hold = state.store.answers.hold(source.as_str()).await;
     let done = async {
         // an edit that came first (the message was decrypted late), or a `!link` about it
@@ -160,7 +187,7 @@ pub async fn on_edit(state: State, event: Event, edit: Edit) -> Outcome {
         // nothing to change, and this edit brings no link: the server is not asked. (A newer
         // edit that brings one is handled when it comes.)
         let brings = Text::of(&edit.new_content.msgtype, &edit.body)
-            .is_some_and(|text| !alternatives(&state.links, room, &text, false).is_empty());
+            .is_some_and(|text| !state.sought(&event.room, &text).is_empty());
         if !brings {
             return Outcome::Done;
         }
@@ -174,11 +201,28 @@ pub async fn on_edit(state: State, event: Event, edit: Edit) -> Outcome {
         // the spec ignores an edit by another, and so does the bot
         return Outcome::Done;
     }
-    let done = state
-        .bring_in_line(&event, source, &now, answer, false)
-        .await
-        .map(|_| ());
-    state.outcome("edit", &event, done)
+    let sought = (now.text.as_ref()).map_or(Vec::new(), |text| state.sought(&event.room, text));
+    let private = match state.is_private_answer(source, &event.room).await {
+        Ok(private) => private,
+        Err(error) => return state.outcome("edit", &event, Err(error)),
+    };
+    let done = match state.chat(&event).await {
+        // two messages of a private chat, now without a link to stand for: whoever is in it
+        _ if private && sought.is_empty() => state.take_back(&event.room, source).await,
+        Chat::Member => {
+            let root = now.thread_root.as_ref();
+            state.serve(&event, source, root, &sought).await
+        }
+        Chat::Unknown => return Outcome::RetryIn(ASK_AGAIN),
+        // no new links for someone who left, none in a chat that is not private any more
+        Chat::Stranger => return Outcome::Done,
+        Chat::Room if private => return Outcome::Done,
+        Chat::Room => state
+            .bring_in_line(&event, source, &now, answer, false)
+            .await
+            .map(|change| change != Change::Nothing),
+    };
+    state.outcome("edit", &event, done.map(|_| ()))
 }
 
 /// A deletion: the answer to a deleted message goes too, and the share links of a deleted
@@ -192,14 +236,14 @@ pub async fn on_redaction(state: State, event: Event, redaction: Redaction) -> O
     let done = async {
         {
             let _hold = state.store.answers.hold(deleted.as_str()).await;
-            if let Some(answer) = state.answer_to(&deleted, room).await? {
-                return state.withdraw(&event.room, &deleted, &answer).await;
+            if state.take_back(&event.room, &deleted).await? {
+                return Ok(());
             }
         }
         // not a message with an answer: an answer itself?
         match state.store.deleted(room, &deleted).await? {
             Some(source) => {
-                let _hold = state.store.answers.hold(&source).await;
+                let _hold = state.store.answers.hold(message_of(&source)).await;
                 state.shares.end(&source).await
             }
             None => Ok(()),
@@ -214,6 +258,13 @@ pub async fn on_command(state: State, event: Event, command: Command) -> Outcome
     if state.links.ignore_users.contains(&event.sender) || !command.is("link") {
         return Outcome::Done;
     }
+    let chat = state.chat(&event).await;
+    match chat {
+        Chat::Stranger => return state.decline(&event, &command.said).await,
+        Chat::Unknown => return Outcome::RetryIn(ASK_AGAIN),
+        Chat::Member | Chat::Room => {}
+    }
+    let private = matches!(chat, Chat::Member);
     let room = event.room.room_id();
     // a room where every service is off: the bot keeps out of it altogether
     if Platform::ALL
@@ -240,11 +291,27 @@ pub async fn on_command(state: State, event: Event, command: Command) -> Outcome
             Lookup::Gone => return state.tell(&event, said, told::NOTHING).await,
             Lookup::Later => return Outcome::RetryIn(ASK_AGAIN),
         }
+    } else if private {
+        return state.explain(&event, said).await;
     } else {
         return state.tell(&event, said, told::USAGE).await;
     };
 
     let _hold = state.store.answers.hold(source.as_str()).await;
+    if private {
+        let wants = (now.text.as_ref()).map_or(Vec::new(), |text| state.sought(&event.room, text));
+        let served = async {
+            state.ask_again(&source).await?;
+            let root = now.thread_root.as_ref();
+            state.serve(&event, &source, root, &wants).await
+        };
+        return match served.await {
+            Ok(_) if wants.is_empty() => state.tell(&event, said, told::NOTHING).await,
+            Ok(true) => Outcome::Done,
+            Ok(false) => state.tell(&event, said, told::THERE).await,
+            Err(error) => state.outcome("!link", &event, Err(error)),
+        };
+    }
     let changed = async {
         let answer = state.answer_to(&source, room).await?;
         state
@@ -254,10 +321,9 @@ pub async fn on_command(state: State, event: Event, command: Command) -> Outcome
     match changed.await {
         Ok(Change::Posted | Change::Edited) => Outcome::Done,
         Ok(Change::Nothing) => {
-            let wanted = now
-                .text
-                .as_ref()
-                .is_some_and(|text| !alternatives(&state.links, room, text, true).is_empty());
+            let wanted = now.text.as_ref().is_some_and(|text| {
+                !alternatives(&state.links, room, text, Seek::Asked).is_empty()
+            });
             let text = if wanted { told::THERE } else { told::NOTHING };
             state.tell(&event, said, text).await
         }
@@ -316,15 +382,16 @@ impl State {
     ) -> Result<Change> {
         let room = &trigger.room;
         let kept = match &answer {
-            Some(_) => self.store.shown(source).await?.unwrap_or_default(),
+            Some(_) => (self.store.shown(source.as_str()).await?).unwrap_or_default(),
             None => Shown::default(),
         };
         let asks = asked;
         let asked = asked || kept.asked;
+        let seek = if asked { Seek::Asked } else { Seek::Automatic };
         let wants = now
             .text
             .as_ref()
-            .map(|text| alternatives(&self.links, room.room_id(), text, asked))
+            .map(|text| alternatives(&self.links, room.room_id(), text, seek))
             .unwrap_or_default();
         let shown = Shown {
             asked,
@@ -336,7 +403,7 @@ impl State {
         let answer = match answer {
             // somebody deleted the answer: an edit of the message does not bring it back, someone
             // who asks for it now (`!link`) gets it anew
-            Some(_) if !wants.is_empty() && self.store.is_gone(source).await? => {
+            Some(_) if !wants.is_empty() && self.store.is_gone(source.as_str()).await? => {
                 if !asks {
                     return Ok(Change::Nothing);
                 }
@@ -355,13 +422,13 @@ impl State {
                 Ok(Change::Posted)
             }
             Some(answer) if wants.is_empty() => {
-                self.withdraw(room, source, &answer).await?;
+                self.withdraw(room, source.as_str(), &answer).await?;
                 Ok(Change::Withdrawn)
             }
             // it shows that already (the usual edit: a typo, not the link)
             Some(_) if kept.shows == shown.shows => {
                 if kept.asked != asked {
-                    self.store.set_shown(source, shown).await?;
+                    self.store.set_shown(source.as_str(), shown).await?;
                 }
                 Ok(Change::Nothing)
             }
@@ -377,7 +444,7 @@ impl State {
                 self.shares
                     .replaced(source.as_str(), trigger.event_id.as_str())
                     .await?;
-                self.store.set_shown(source, shown).await?;
+                self.store.set_shown(source.as_str(), shown).await?;
                 Ok(Change::Edited)
             }
         }
@@ -406,19 +473,19 @@ impl State {
         answers
             .record(source.as_str(), room.room_id(), "", answer)
             .await?;
-        self.store.set_shown(source, shown).await
+        self.store.set_shown(source.as_str(), shown).await
     }
 
     /// Take the `answer` to `source` away, end its share links and forget it. Keyed by the
     /// answer, so each answer is taken away by a request of its own.
-    async fn withdraw(&self, room: &Room, source: &EventId, answer: &EventId) -> Result<()> {
+    pub async fn withdraw(&self, room: &Room, source: &str, answer: &EventId) -> Result<()> {
         send::redact(room, answer, None, &SendKey::new("link-withdraw", answer)).await?;
-        self.shares.end(source.as_str()).await?;
-        self.store.answers.forget(source.as_str()).await
+        self.shares.end(source).await?;
+        self.store.answers.forget(source).await
     }
 
     /// A short notice in answer to a command (`event`, `said`).
-    async fn tell(&self, event: &Event, said: &Said, text: &str) -> Outcome {
+    pub async fn tell(&self, event: &Event, said: &Said, text: &str) -> Outcome {
         let message = related(
             Message::plain(text).notice().quiet(),
             &event.event_id,
@@ -431,7 +498,7 @@ impl State {
 
     /// The pipeline's word for how `what` about `event` went: a failure is logged (IDs only,
     /// never text or links) and tried again later.
-    fn outcome(&self, what: &str, event: &Event, done: Result<()>) -> Outcome {
+    pub fn outcome(&self, what: &str, event: &Event, done: Result<()>) -> Outcome {
         match done {
             Ok(()) => Outcome::Done,
             Err(error) => {
